@@ -6,12 +6,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gold Control App</title>
 
-    <!-- Motor Offline, Corretor UTF-8 e Abertura de Rotas Maps Gold Control -->
+    <!-- Motor Offline, Corretor UTF-8, Rotas Maps e Validação GPS 200m Gold Control -->
     <script>
       (function () {
         const CACHE_PREFIX = 'gc_cache_';
         const QUEUE_KEY = 'gc_offline_queue';
+        const RAIO_MAXIMO_METROS = 200;
         const originalFetch = window.fetch.bind(window);
+
+        let lastSupabaseUrl = '';
+        let lastSupabaseHeaders = {};
 
         // 1. Interceptador de Rotas / Google Maps no Android APK
         function abrirNoMapsAndroid(url) {
@@ -44,7 +48,7 @@
           }
         }, true);
 
-        // 2. Corretor visual de caracteres UTF-8 quebrados (ex: Ãxrea TÃ@cnico)
+        // 2. Corretor visual de caracteres UTF-8 quebrados
         function corrigirTextosQuebrados(root) {
           if (!root) return;
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
@@ -79,116 +83,161 @@
           observer.observe(document.body, { childList: true, subtree: true });
         });
 
-        // 3. Banner e Fila Offline Supabase
-        function updateBanner() {
-          const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-          let banner = document.getElementById('gc-offline-banner');
-          if (!navigator.onLine || queue.length > 0) {
-            if (!banner) {
-              banner = document.createElement('div');
-              banner.id = 'gc-offline-banner';
-              banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:sans-serif;font-size:12px;text-align:center;color:#fff;font-weight:bold;';
-              document.body.appendChild(banner);
-            }
-            if (!navigator.onLine) {
-              banner.style.background = '#b45309';
-              banner.textContent = 'Modo Offline ativo' + (queue.length ? ' • ' + queue.length + ' alteração(ões) aguardando sinal' : '');
-            } else {
-              banner.style.background = '#15803d';
-              banner.textContent = 'Sincronizando ' + queue.length + ' alteração(ões) com o servidor...';
-            }
-          } else if (banner) {
-            banner.remove();
-          }
+        // 3. Utilitários de Geolocalização e Cálculo de Distância (Haversine)
+        function parseCoordenadas(texto) {
+          if (!texto || typeof texto !== 'string') return null;
+          const match = texto.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+          if (!match) return null;
+          const lat = parseFloat(match[1]);
+          const lng = parseFloat(match[2]);
+          if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) return null;
+          return { lat, lng };
         }
 
-        async function syncQueue() {
-          if (!navigator.onLine) return;
-          const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-          if (queue.length === 0) { updateBanner(); return; }
-
-          const remaining = [];
-          for (const item of queue) {
-            try {
-              const res = await originalFetch(item.url, item.init);
-              if (!res.ok && res.status >= 500) remaining.push(item);
-            } catch (e) {
-              remaining.push(item);
-            }
-          }
-          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-          updateBanner();
+        function calcularDistanciaMetros(lat1, lon1, lat2, lon2) {
+          const R = 6371000;
+          const toRad = (deg) => (deg * Math.PI) / 180;
+          const dLat = toRad(lat2 - lat1);
+          const dLon = toRad(lon2 - lon1);
+          const a =
+            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+          return Math.round(R * c);
         }
 
-        window.fetch = async function (input, init = {}) {
-          const url = typeof input === 'string' ? input : (input && input.url) || '';
-          const method = (init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
-          const isSupabase = url.includes('supabase.co');
+        function lerGPSUnico() {
+          return new Promise((resolve, reject) => {
+            if (!navigator.geolocation) {
+              return reject(new Error('GPS não suportado neste dispositivo.'));
+            }
+            navigator.geolocation.getCurrentPosition(
+              (pos) => resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: pos.coords.accuracy
+              }),
+              (err) => reject(err),
+              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+          });
+        }
 
-          if (!isSupabase) {
-            return originalFetch(input, init);
-          }
-
-          if (method === 'GET') {
-            const cacheKey = CACHE_PREFIX + url;
-            if (navigator.onLine) {
+        // Busca cliente no cache local ou Supabase
+        async function obterCliente(idcliente, baseUrl, headers) {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
               try {
-                const response = await originalFetch(input, init);
-                if (response.ok) {
-                  const clone = response.clone();
-                  const text = await clone.text();
-                  try { localStorage.setItem(cacheKey, text); } catch (e) {}
+                const lista = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(lista)) {
+                  const encontrado = lista.find((c) => String(c.idcliente) === String(idcliente));
+                  if (encontrado) return encontrado;
                 }
-                return response;
-              } catch (err) {
-                const cached = localStorage.getItem(cacheKey);
-                if (cached) {
-                  return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-                }
-                throw err;
-              }
-            } else {
-              const cached = localStorage.getItem(cacheKey);
-              return new Response(cached || '[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+              } catch (e) {}
             }
           }
+          if (navigator.onLine && baseUrl) {
+            try {
+              const res = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,rota_mapa`, {
+                method: 'GET',
+                headers
+              });
+              if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data) && data.length > 0) return data[0];
+              }
+            } catch (e) {}
+          }
+          return null;
+        }
+
+        // Busca OS no cache local para descobrir idcliente e observacao_os atual
+        function obterOSDoCache(idos) {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbos')) {
+              try {
+                const lista = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(lista)) {
+                  const os = lista.find((o) => String(o.idos) === String(idos));
+                  if (os) return os;
+                }
+              } catch (e) {}
+            }
+          }
+          return null;
+        }
+
+        // Atualiza cache local do cliente após capturar coordenadas pela primeira vez
+        function atualizarCacheCliente(idcliente, coordString) {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
+              try {
+                const lista = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(lista)) {
+                  let alterado = false;
+                  lista.forEach((c) => {
+                    if (String(c.idcliente) === String(idcliente)) {
+                      c.rota_mapa = coordString;
+                      alterado = true;
+                    }
+                  });
+                  if (alterado) localStorage.setItem(k, JSON.stringify(lista));
+                }
+              } catch (e) {}
+            }
+          }
+        }
+
+        // Envia requisição ao Supabase ou enfileira se estiver offline
+        async function enviarOuEnfileirar(url, method, headers, bodyObj) {
+          const cleanHeaders = Object.assign({}, headers, {
+            'Content-Type': 'application/json',
+            'Prefer': 'return=minimal'
+          });
+          const bodyStr = JSON.stringify(bodyObj);
 
           if (!navigator.onLine) {
-            const serializableHeaders = {};
-            if (init.headers) {
-              if (init.headers instanceof Headers) {
-                init.headers.forEach((v, k) => { serializableHeaders[k] = v; });
-              } else {
-                Object.assign(serializableHeaders, init.headers);
-              }
-            }
             const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             queue.push({
               url,
-              init: { method, headers: serializableHeaders, body: init.body || null },
+              init: { method, headers: cleanHeaders, body: bodyStr },
               timestamp: Date.now()
             });
             localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
             updateBanner();
-            return new Response(JSON.stringify([{ offline_queued: true }]), {
-              status: 200,
-              headers: { 'Content-Type': 'application/json; charset=utf-8' }
-            });
+            return true;
           }
 
-          return originalFetch(input, init);
-        };
+          try {
+            const res = await originalFetch(url, { method, headers: cleanHeaders, body: bodyStr });
+            if (!res.ok && res.status >= 500) {
+              throw new Error('Erro servidor');
+            }
+            return true;
+          } catch (e) {
+            const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+            queue.push({
+              url,
+              init: { method, headers: cleanHeaders, body: bodyStr },
+              timestamp: Date.now()
+            });
+            localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+            updateBanner();
+            return true;
+          }
+        }
 
-        window.addEventListener('online', function () { updateBanner(); syncQueue(); });
-        window.addEventListener('offline', updateBanner);
-        window.addEventListener('load', function () { updateBanner(); syncQueue(); });
-      })();
-    </script>
-
-    <script type="module" charset="UTF-8" src="./assets/index-dbmxe3kt.js"></script>
-    <link rel="stylesheet" charset="UTF-8" href="./assets/index-kln22xgj.css">
-  </head>
-  <body>
-    <div id="root"></div>
-  </body>
-</html>
+        // Modal de Progresso GPS (5 tentativas)
+        function mostrarModalProgressoGPS(texto) {
+          let modal = document.getElementById('gc-gps-progress');
+          if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'gc-gps-progress';
+            modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;';
+            modal.innerHTML = `
+              <div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.3);">
+                <div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px;">Verificando Localização GPS</div>
