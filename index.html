@@ -1,15 +1,126 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gold Control App</title>
-    <script type="module" crossorigin src="./assets/index-DBMxe3Kt.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-KLN22xgJ.css">
+
+    <!-- Motor Offline e Fila de Sincronização Gold Control -->
+    <script>
+      (function () {
+        const CACHE_PREFIX = 'gc_cache_';
+        const QUEUE_KEY = 'gc_offline_queue';
+        const originalFetch = window.fetch.bind(window);
+
+        function updateBanner() {
+          const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+          let banner = document.getElementById('gc-offline-banner');
+          if (!navigator.onLine || queue.length > 0) {
+            if (!banner) {
+              banner = document.createElement('div');
+              banner.id = 'gc-offline-banner';
+              banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:sans-serif;font-size:12px;text-align:center;color:#fff;font-weight:bold;';
+              document.body.appendChild(banner);
+            }
+            if (!navigator.onLine) {
+              banner.style.background = '#b45309';
+              banner.textContent = 'Modo Offline ativo' + (queue.length ? ' • ' + queue.length + ' alteração(ões) aguardando sinal' : '');
+            } else {
+              banner.style.background = '#15803d';
+              banner.textContent = 'Sincronizando ' + queue.length + ' alteração(ões) com o servidor...';
+            }
+          } else if (banner) {
+            banner.remove();
+          }
+        }
+
+        async function syncQueue() {
+          if (!navigator.onLine) return;
+          const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+          if (queue.length === 0) { updateBanner(); return; }
+
+          const remaining = [];
+          for (const item of queue) {
+            try {
+              const res = await originalFetch(item.url, item.init);
+              if (!res.ok && res.status >= 500) remaining.push(item);
+            } catch (e) {
+              remaining.push(item);
+            }
+          }
+          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+          updateBanner();
+        }
+
+        window.fetch = async function (input, init = {}) {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          const method = (init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
+          const isSupabase = url.includes('supabase.co');
+
+          if (!isSupabase) {
+            return originalFetch(input, init);
+          }
+
+          if (method === 'GET') {
+            const cacheKey = CACHE_PREFIX + url;
+            if (navigator.onLine) {
+              try {
+                const response = await originalFetch(input, init);
+                if (response.ok) {
+                  const clone = response.clone();
+                  const text = await clone.text();
+                  try { localStorage.setItem(cacheKey, text); } catch (e) {}
+                }
+                return response;
+              } catch (err) {
+                const cached = localStorage.getItem(cacheKey);
+                if (cached) {
+                  return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json' } });
+                }
+                throw err;
+              }
+            } else {
+              const cached = localStorage.getItem(cacheKey);
+              return new Response(cached || '[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+          }
+
+          if (!navigator.onLine) {
+            const serializableHeaders = {};
+            if (init.headers) {
+              if (init.headers instanceof Headers) {
+                init.headers.forEach((v, k) => { serializableHeaders[k] = v; });
+              } else {
+                Object.assign(serializableHeaders, init.headers);
+              }
+            }
+            const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+            queue.push({
+              url,
+              init: { method, headers: serializableHeaders, body: init.body || null },
+              timestamp: Date.now()
+            });
+            localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+            updateBanner();
+            return new Response(JSON.stringify([{ offline_queued: true }]), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' }
+            });
+          }
+
+          return originalFetch(input, init);
+        };
+
+        window.addEventListener('online', () => { updateBanner(); syncQueue(); });
+        window.addEventListener('offline', updateBanner);
+        window.addEventListener('load', () => { updateBanner(); syncQueue(); });
+      })();
+    </script>
+
+    <script type="module" src="./assets/index-DBMxe3Kt.js"></script>
+    <link rel="stylesheet" href="./assets/index-KLN22xgJ.css">
   </head>
   <body>
     <div id="root"></div>
   </body>
 </html>
-
-
