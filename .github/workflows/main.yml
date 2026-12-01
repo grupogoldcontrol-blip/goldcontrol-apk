@@ -1,0 +1,47 @@
+name: Gerar APK Gold Control
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Preparar pasta www e instalar Capacitor
+        run: |
+          mkdir -p www
+          cp -r index.html assets www/
+          npm install
+          npx cap add android
+      - name: Configurar GPS, Camera e Logo no Android
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.CAMERA" />|' $MANIFEST
+          if [ -f "logo.png" ]; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              convert logo.png -resize 192x192 android/app/src/main/res/$dir/ic_launcher.png
+              convert logo.png -resize 192x192 android/app/src/main/res/$dir/ic_launcher_round.png
+              convert logo.png -resize 192x192 android/app/src/main/res/$dir/ic_launcher_foreground.png
+            done
+          fi
+          npx cap sync android
+      - name: Compilar APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Publicar APK para Download
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoldControl-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
