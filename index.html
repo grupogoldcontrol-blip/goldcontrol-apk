@@ -21,9 +21,12 @@
           if (!url) return false;
           const isMap = /google\.com\/maps|maps\.google|goo\.gl\/maps|geo:|waze\.com/i.test(url);
           if (!isMap) return false;
-          const coordMatch = url.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+          const decodedUrl = decodeURIComponent(url);
+          const coordMatch = decodedUrl.match(/(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)/);
           if (coordMatch && coordMatch.length >= 3) {
-            window.location.href = 'geo:' + coordMatch + ',' + coordMatch + '?q=' + coordMatch + ',' + coordMatch;
+            const lat = coordMatch;
+            const lng = coordMatch;
+            window.location.href = 'geo:' + lat + ',' + lng + '?q=' + lat + ',' + lng;
           } else {
             window.location.href = url;
           }
@@ -82,7 +85,7 @@
         // 3. Utilitários GPS e Haversine
         function parseCoordenadas(texto) {
           if (!texto || typeof texto !== 'string') return null;
-          const match = texto.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+          const match = texto.match(/(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)/);
           if (!match) return null;
           const lat = parseFloat(match);
           const lng = parseFloat(match);
@@ -220,6 +223,7 @@
               <img id="gc-fora-preview" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-bottom:12px;" />
               <label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">2. Observação *</label>
               <textarea id="gc-fora-obs" rows="3" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:14px;">Fora do local - </textarea>
+              <div id="gc-fora-erro" style="display:none;color:#dc2626;font-size:12px;font-weight:bold;margin-bottom:10px;"></div>
               <div style="display:flex;gap:10px;justify-content:flex-end;">
                 <button id="gc-fora-cancelar" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:bold;">Cancelar</button>
                 <button id="gc-fora-confirmar" type="button" style="padding:10px 16px;border-radius:8px;border:none;background:#15803d;color:#fff;font-weight:bold;">Autorizar e Abrir OS</button>
@@ -315,10 +319,10 @@
           bodyObj.observacao_os = obsAnterior ? `${obsAnterior}\n${registroObs}` : registroObs;
 
           if (idos) {
-            await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', headers, {
-              idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome,
 
-                            arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho,
+                      await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', headers, {
+              idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome,
+              arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho,
               observacao: `${autorizacao.observacao} (${menorDistancia}m - GPS: ${coordAtualStr})`,
               local: coordAtualStr, origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
               data_upload: new Date().toISOString()
@@ -365,7 +369,7 @@
           if (!url.includes('supabase.co')) return originalFetch(input, init);
 
           const baseMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
-          if (baseMatch) lastSupabaseUrl = baseMatch[1];
+          if (baseMatch) lastSupabaseUrl = baseMatch[0];
 
           const serializableHeaders = {};
           if (init.headers) {
