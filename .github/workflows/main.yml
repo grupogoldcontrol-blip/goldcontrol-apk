@@ -19,13 +19,14 @@ jobs:
       - name: Preparar pasta www e instalar Capacitor
         run: |
           mkdir -p www
-          cp -r index.html assets www/
+          rsync -av --exclude='www' --exclude='android' --exclude='node_modules' --exclude='.git' --exclude='.github' --exclude='package*.json' --exclude='capacitor.config.*' . www/
           npm install
           npx cap add android
-      - name: Configurar GPS, Camera e Logo no Android
+      - name: Configurar GPS, Camera, Maps e Logo no Android
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.CAMERA" />|' $MANIFEST
+          sed -i 's|</manifest>|    <queries>\n        <package android:name="com.google.android.apps.maps" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="geo" />\n        </intent>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n    </queries>\n</manifest>|' $MANIFEST
           if [ -f "logo.png" ]; then
             sudo apt-get update && sudo apt-get install -y imagemagick
             for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
