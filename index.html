@@ -2,16 +2,83 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gold Control App</title>
 
-    <!-- Motor Offline e Fila de Sincronização Gold Control -->
+    <!-- Motor Offline, Corretor UTF-8 e Abertura de Rotas Maps Gold Control -->
     <script>
       (function () {
         const CACHE_PREFIX = 'gc_cache_';
         const QUEUE_KEY = 'gc_offline_queue';
         const originalFetch = window.fetch.bind(window);
 
+        // 1. Interceptador de Rotas / Google Maps no Android APK
+        function abrirNoMapsAndroid(url) {
+          if (!url) return false;
+          const isMap = /google\.com\/maps|maps\.google|goo\.gl\/maps|geo:|waze\.com/i.test(url);
+          if (!isMap) return false;
+
+          const coordMatch = url.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+          if (coordMatch) {
+            const lat = coordMatch[1];
+            const lng = coordMatch[2];
+            window.location.href = `geo:${lat},${lng}?q=${lat},${lng}`;
+          } else {
+            window.location.href = url;
+          }
+          return true;
+        }
+
+        const originalOpen = window.open.bind(window);
+        window.open = function (url, target, features) {
+          if (abrirNoMapsAndroid(url)) return null;
+          return originalOpen(url, target, features);
+        };
+
+        document.addEventListener('click', function (e) {
+          const link = e.target.closest('a');
+          if (link && link.href && abrirNoMapsAndroid(link.href)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+
+        // 2. Corretor visual de caracteres UTF-8 quebrados (ex: Ãxrea TÃ@cnico)
+        function corrigirTextosQuebrados(root) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+          let node;
+          while ((node = walker.nextNode())) {
+            if (/[ÃÂ]/.test(node.nodeValue)) {
+              try {
+                const fixed = decodeURIComponent(escape(node.nodeValue));
+                if (fixed && fixed !== node.nodeValue) node.nodeValue = fixed;
+              } catch (err) {
+                node.nodeValue = node.nodeValue
+                  .replace(/Ãxrea TÃ@cnico/g, 'Área Técnico')
+                  .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
+                  .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã£/g, 'ã')
+                  .replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç').replace(/Ã€/g, 'À')
+                  .replace(/Ã/g, 'Á').replace(/Ã‰/g, 'É').replace(/Ã"/g, 'Ó');
+              }
+            }
+          }
+        }
+
+        const observer = new MutationObserver((mutations) => {
+          for (const m of mutations) {
+            m.addedNodes.forEach((n) => {
+              if (n.nodeType === 1) corrigirTextosQuebrados(n);
+            });
+          }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+          corrigirTextosQuebrados(document.body);
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+
+        // 3. Banner e Fila Offline Supabase
         function updateBanner() {
           const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
           let banner = document.getElementById('gc-offline-banner');
@@ -75,13 +142,13 @@
               } catch (err) {
                 const cached = localStorage.getItem(cacheKey);
                 if (cached) {
-                  return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json' } });
+                  return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
                 }
                 throw err;
               }
             } else {
               const cached = localStorage.getItem(cacheKey);
-              return new Response(cached || '[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+              return new Response(cached || '[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
             }
           }
 
@@ -104,7 +171,7 @@
             updateBanner();
             return new Response(JSON.stringify([{ offline_queued: true }]), {
               status: 200,
-              headers: { 'Content-Type': 'application/json' }
+              headers: { 'Content-Type': 'application/json; charset=utf-8' }
             });
           }
 
@@ -117,8 +184,8 @@
       })();
     </script>
 
-        <script type="module" src="./assets/index-dbmxe3kt.js"></script>
-    <link rel="stylesheet" href="./assets/index-kln22xgj.css">
+    <script type="module" charset="UTF-8" src="./assets/index-dbmxe3kt.js"></script>
+    <link rel="stylesheet" charset="UTF-8" href="./assets/index-kln22xgj.css">
   </head>
   <body>
     <div id="root"></div>
