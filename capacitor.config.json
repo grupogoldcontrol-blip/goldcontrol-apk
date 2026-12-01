@@ -3,7 +3,10 @@
   "appName": "Gold Control",
   "webDir": "www",
   "server": {
-    "url": "https://sistema.goldcontrol.com.br/",
-    "cleartext": true
+    "androidScheme": "http",
+    "allowNavigation": ["*"]
+  },
+  "android": {
+    "allowMixedContent": true
   }
 }
