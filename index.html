@@ -20,10 +20,10 @@
           if (!isMap) return false;
 
           const coordMatch = url.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
-          if (coordMatch) {
+          if (coordMatch && coordMatch.length >= 3) {
             const lat = coordMatch[1];
             const lng = coordMatch[2];
-            window.location.href = `geo:${lat},${lng}?q=${lat},${lng}`;
+            window.location.href = 'geo:' + lat + ',' + lng + '?q=' + lat + ',' + lng;
           } else {
             window.location.href = url;
           }
@@ -46,6 +46,7 @@
 
         // 2. Corretor visual de caracteres UTF-8 quebrados (ex: Ãxrea TÃ@cnico)
         function corrigirTextosQuebrados(root) {
+          if (!root) return;
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
           let node;
           while ((node = walker.nextNode())) {
@@ -65,15 +66,15 @@
           }
         }
 
-        const observer = new MutationObserver((mutations) => {
-          for (const m of mutations) {
-            m.addedNodes.forEach((n) => {
+        const observer = new MutationObserver(function (mutations) {
+          for (var i = 0; i < mutations.length; i++) {
+            mutations[i].addedNodes.forEach(function (n) {
               if (n.nodeType === 1) corrigirTextosQuebrados(n);
             });
           }
         });
 
-        window.addEventListener('DOMContentLoaded', () => {
+        window.addEventListener('DOMContentLoaded', function () {
           corrigirTextosQuebrados(document.body);
           observer.observe(document.body, { childList: true, subtree: true });
         });
@@ -178,9 +179,9 @@
           return originalFetch(input, init);
         };
 
-        window.addEventListener('online', () => { updateBanner(); syncQueue(); });
+        window.addEventListener('online', function () { updateBanner(); syncQueue(); });
         window.addEventListener('offline', updateBanner);
-        window.addEventListener('load', () => { updateBanner(); syncQueue(); });
+        window.addEventListener('load', function () { updateBanner(); syncQueue(); });
       })();
     </script>
 
