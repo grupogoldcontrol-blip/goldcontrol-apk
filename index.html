@@ -6,11 +6,48 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gold Control App</title>
 
-    <!-- Motor Offline, Corretor UTF-8, Rotas Maps e Validação GPS 200m Gold Control -->
+    <style>
+      /* Limita tamanho de fotos em detalhes/anexos e corrige imagens quebradas */
+      img[src*="data:image"],
+      img[src*="supabase.co/storage"],
+      .modal img,
+      [role="dialog"] img {
+        max-height: 240px !important;
+        max-width: 100% !important;
+        width: auto !important;
+        object-fit: contain !important;
+        border-radius: 8px;
+        margin: 8px auto;
+        display: block;
+      }
+
+      #gc-floating-back {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 99998;
+        background: #15803d;
+        color: #fff;
+        border: none;
+        border-radius: 999px;
+        padding: 8px 14px;
+        font-family: sans-serif;
+        font-size: 13px;
+        font-weight: bold;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        display: none;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+    </style>
+
+    <!-- Motor Offline, Corretor UTF-8, Câmera/Galeria Android, Navegação Voltar e GPS 200m -->
     <script>
       (function () {
         const CACHE_PREFIX = 'gc_cache_';
         const QUEUE_KEY = 'gc_offline_queue';
+        const TENTATIVAS_PREFIX = 'gc_gps_tries_';
         const RAIO_MAXIMO_METROS = 200;
         const originalFetch = window.fetch.bind(window);
         let lastSupabaseUrl = '';
@@ -46,48 +83,489 @@
           }
         }, true);
 
-        // 2. Corretor visual de caracteres UTF-8 quebrados
+        // 2. Corretor completo de caracteres UTF-8/Latin-1 e tradução de erros em inglês
+        function limparTexto(str) {
+          if (!str || typeof str !== 'string') return str;
+          let out = str
+            .replace(/Ã\u0081/g, 'Á').replace(/Ã\u0089/g, 'É').replace(/Ã\u008d/g, 'Í')
+            .replace(/Ã\u0093/g, 'Ó').replace(/Ã\u009a/g, 'Ú').replace(/Ã\u0080/g, 'À')
+            .replace(/Ã\u0083/g, 'Ã').replace(/Ã\u0095/g, 'Õ').replace(/Ã\u0087/g, 'Ç')
+            .replace(/Ã\u0082/g, 'Â').replace(/Ã\u008a/g, 'Ê').replace(/Ã\u0094/g, 'Ô')
+            .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
+            .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã /g, 'à')
+            .replace(/Ã£/g, 'ã').replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç')
+            .replace(/Ã¢/g, 'â').replace(/Ãª/g, 'ê').replace(/Ã´/g, 'ô')
+            .replace(/Ã¼/g, 'ü').replace(/Ãœ/g, 'Ü')
+            .replace(/Ãxrea/g, 'Área').replace(/TÃ@cnico/g, 'Técnico')
+            .replace(/ObservaÃ§Ãµes/gi, 'Observações')
+            .replace(/ObservaÃ§Ã£o/gi, 'Observação')
+            .replace(/ServiÃ§o/gi, 'Serviço')
+            .replace(/serviÃ§o/gi, 'serviço')
+            .replace(/disponÃ­veis/gi, 'disponíveis')
+            .replace(/impressÃ£o/gi, 'impressão')
+            .replace(/Ãrea/g, 'Área')
+            .replace(/TÃcnico/g, 'Técnico');
+
+          // Tradução de mensagens técnicas em inglês para Português BR
+          if (out.includes('"Camera" plugin is not implemented on android') || out.includes('Camera plugin is not implemented')) {
+            out = 'Toque em Câmera ou Carregar para selecionar a foto do aparelho.';
+          }
+          if (out.includes('TypeError: Failed to fetch') || out.includes('Failed to fetch')) {
+            out = 'Sem conexão no momento. Exibindo dados salvos no aparelho.';
+          }
+          return out;
+        }
+
         function corrigirTextosQuebrados(root) {
           if (!root) return;
+          if (root.nodeType === 3) {
+            const fixed = limparTexto(root.nodeValue);
+            if (fixed !== root.nodeValue) root.nodeValue = fixed;
+            return;
+          }
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
           let node;
           while ((node = walker.nextNode())) {
-            if (/[ÃÂ]/.test(node.nodeValue)) {
-              try {
-                const fixed = decodeURIComponent(escape(node.nodeValue));
-                if (fixed && fixed !== node.nodeValue) node.nodeValue = fixed;
-              } catch (err) {
-                node.nodeValue = node.nodeValue
-                  .replace(/Ãxrea TÃ@cnico/g, 'Área Técnico')
-                  .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
-                  .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã£/g, 'ã')
-                  .replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç').replace(/Ã€/g, 'À')
-                  .replace(/Ã/g, 'Á').replace(/Ã‰/g, 'É').replace(/Ã"/g, 'Ó');
+            const fixed = limparTexto(node.nodeValue);
+            if (fixed !== node.nodeValue) node.nodeValue = fixed;
+          }
+          // Oculta ícone quebrado de logo se falhar ao carregar
+          if (root.querySelectorAll) {
+            root.querySelectorAll('img').forEach((img) => {
+              if (!img.dataset.gcErrHandled) {
+                img.dataset.gcErrHandled = '1';
+                img.addEventListener('error', function () {
+                  if (img.naturalWidth === 0) img.style.display = 'none';
+                });
               }
-            }
+            });
           }
         }
 
-        const observer = new MutationObserver(function (mutations) {
-          for (var i = 0; i < mutations.length; i++) {
-            mutations.item(i).addedNodes.forEach(function (n) {
-              if (n.nodeType === 1) corrigirTextosQuebrados(n);
+        // 3. Controle do botão Voltar do celular e botão Voltar flutuante em telas sem retorno
+        function registrarEstadoHistorico() {
+          try {
+            window.history.pushState({ gcPage: Date.now() }, '', window.location.href);
+          } catch (e) {}
+        }
+
+        function atualizarBotaoVoltarFlutuante() {
+          let btn = document.getElementById('gc-floating-back');
+          if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'gc-floating-back';
+            btn.type = 'button';
+            btn.innerHTML = '&#8592; Voltar';
+            btn.onclick = function () {
+              executarVoltarInteligente();
+            };
+            document.body.appendChild(btn);
+          }
+          const temModalAberto = Boolean(
+            document.querySelector('[role="dialog"], .fixed.inset-0, #gc-fora-local-modal')
+          );
+          const jaTemBotaoVoltar = Array.from(document.querySelectorAll('button, a')).some(
+            (el) => el.id !== 'gc-floating-back' && /voltar/i.test(el.textContent || '')
+          );
+          btn.style.display = (temModalAberto && !jaTemBotaoVoltar) ? 'flex' : 'none';
+        }
+
+        function executarVoltarInteligente() {
+          // 1º: Fecha modais customizados abertos
+          const modalFora = document.getElementById('gc-fora-local-modal');
+          if (modalFora) { modalFora.remove(); return true; }
+
+          // 2º: Clica em qualquer botão "Voltar" ou "Fechar" visível na tela do app
+          const botoes = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+          const btnVoltar = botoes.find((el) => {
+            if (el.id === 'gc-floating-back') return false;
+            const txt = (el.textContent || '').trim();
+            const aria = (el.getAttribute('aria-label') || '').trim();
+            return /^(←\s*)?voltar$/i.test(txt) || /^fechar$/i.test(txt) || /voltar|close|back/i.test(aria);
+          });
+          if (btnVoltar) {
+            btnVoltar.click();
+            return true;
+          }
+
+          // 3º: Navega no histórico interno sem sair do aplicativo
+          if (window.history.length > 1) {
+            window.history.back();
+            return true;
+          }
+          return false;
+        }
+
+        window.addEventListener('popstate', function () {
+          executarVoltarInteligente();
+          registrarEstadoHistorico();
+        });
+
+        document.addEventListener('backbutton', function (e) {
+          e.preventDefault();
+          executarVoltarInteligente();
+        }, false);
+
+        // 4. Interceptador nativo de Câmera e Galeria ("Carregar") no Android APK
+        function obterIdOSAtual() {
+          const matchUrl = window.location.href.match(/os[-_/=](\d+)/i);
+          if (matchUrl) return parseInt(matchUrl[1], 10);
+          const textoTela = document.body ? document.body.innerText : '';
+          const matchTela = textoTela.match(/OS-(\d+)/i);
+          if (matchTela) return parseInt(matchTela[1], 10);
+          return null;
+        }
+
+        function abrirSeletorFotoNativo(usarCamera) {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = 'image/*';
+          if (usarCamera) input.setAttribute('capture', 'environment');
+
+          input.onchange = async function () {
+            const file = input.files && input.files.item(0);
+            if (!file) return;
+
+            const idos = obterIdOSAtual();
+            if (!idos) {
+              alert('Não foi possível identificar o número da OS nesta tela.');
+              return;
+            }
+
+            mostrarModalProgressoGPS('Processando e salvando foto na OS-' + idos + '...');
+
+            const reader = new FileReader();
+            reader.onload = function (ev) {
+              const img = new Image();
+              img.onload = async function () {
+                try {
+                  const canvas = document.createElement('canvas');
+                  const scale = img.width > 1024 ? 1024 / img.width : 1;
+                  canvas.width = Math.round(img.width * scale);
+
+                <!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gold Control App</title>
+
+    <style>
+      img[src*="data:image"],
+      img[src*="supabase.co/storage"],
+      .modal img,
+      [role="dialog"] img {
+        max-height: 240px !important;
+        max-width: 100% !important;
+        width: auto !important;
+        object-fit: contain !important;
+        border-radius: 8px;
+        margin: 8px auto;
+        display: block;
+      }
+
+      #gc-floating-back {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 99998;
+        background: #15803d;
+        color: #fff;
+        border: none;
+        border-radius: 999px;
+        padding: 8px 14px;
+        font-family: sans-serif;
+        font-size: 13px;
+        font-weight: bold;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        display: none;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+    </style>
+
+    <script>
+      (function () {
+        const CACHE_PREFIX = 'gc_cache_';
+        const QUEUE_KEY = 'gc_offline_queue';
+        const TENTATIVAS_PREFIX = 'gc_gps_tries_';
+        const RAIO_MAXIMO_METROS = 200;
+        const originalFetch = window.fetch.bind(window);
+        let lastSupabaseUrl = '';
+        let lastSupabaseHeaders = {};
+
+        function abrirNoMapsAndroid(url) {
+          if (!url) return false;
+          const isMap = /google\.com\/maps|maps\.google|goo\.gl\/maps|geo:|waze\.com/i.test(url);
+          if (!isMap) return false;
+          const decodedUrl = decodeURIComponent(String(url));
+          const coordMatch = decodedUrl.match(/(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)/);
+          if (coordMatch && coordMatch.length >= 3) {
+            const parUnico = coordMatch.slice(1, 3).join(',');
+            window.location.href = 'geo:' + parUnico + '?q=' + parUnico;
+          } else {
+            window.location.href = url;
+          }
+          return true;
+        }
+
+        const originalOpen = window.open.bind(window);
+        window.open = function (url, target, features) {
+          if (abrirNoMapsAndroid(url)) return null;
+          return originalOpen(url, target, features);
+        };
+
+        document.addEventListener('click', function (e) {
+          const link = e.target.closest('a');
+          if (link && link.href && abrirNoMapsAndroid(link.href)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+
+        function limparTexto(str) {
+          if (!str || typeof str !== 'string') return str;
+          let out = str
+            .replace(/Ã\u0081/g, 'Á').replace(/Ã\u0089/g, 'É').replace(/Ã\u008d/g, 'Í')
+            .replace(/Ã\u0093/g, 'Ó').replace(/Ã\u009a/g, 'Ú').replace(/Ã\u0080/g, 'À')
+            .replace(/Ã\u0083/g, 'Ã').replace(/Ã\u0095/g, 'Õ').replace(/Ã\u0087/g, 'Ç')
+            .replace(/Ã\u0082/g, 'Â').replace(/Ã\u008a/g, 'Ê').replace(/Ã\u0094/g, 'Ô')
+            .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
+            .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã /g, 'à')
+            .replace(/Ã£/g, 'ã').replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç')
+            .replace(/Ã¢/g, 'â').replace(/Ãª/g, 'ê').replace(/Ã´/g, 'ô')
+            .replace(/Ã¼/g, 'ü').replace(/Ãœ/g, 'Ü')
+            .replace(/Ãxrea/g, 'Área').replace(/TÃ@cnico/g, 'Técnico')
+            .replace(/ObservaÃ§Ãµes/gi, 'Observações')
+            .replace(/ObservaÃ§Ã£o/gi, 'Observação')
+            .replace(/ServiÃ§o/gi, 'Serviço')
+            .replace(/serviÃ§o/gi, 'serviço')
+            .replace(/disponÃ­veis/gi, 'disponíveis')
+            .replace(/impressÃ£o/gi, 'impressão')
+            .replace(/Ãrea/g, 'Área')
+            .replace(/TÃcnico/g, 'Técnico');
+
+          if (out.includes('Camera') && out.includes('not implemented')) {
+            out = 'Toque em Câmera ou Carregar para selecionar a foto do aparelho.';
+          }
+          if (out.includes('Failed to fetch')) {
+            out = 'Sem conexão no momento. Exibindo dados salvos no aparelho.';
+          }
+          return out;
+        }
+
+        function corrigirTextosQuebrados(root) {
+          if (!root) return;
+          if (root.nodeType === 3) {
+            const fixed = limparTexto(root.nodeValue);
+            if (fixed !== root.nodeValue) root.nodeValue = fixed;
+            return;
+          }
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+          let node;
+          while ((node = walker.nextNode())) {
+            const fixed = limparTexto(node.nodeValue);
+            if (fixed !== node.nodeValue) node.nodeValue = fixed;
+          }
+          if (root.querySelectorAll) {
+            root.querySelectorAll('img').forEach((img) => {
+              if (!img.dataset.gcErrHandled) {
+                img.dataset.gcErrHandled = '1';
+                img.addEventListener('error', function () {
+                  if (img.naturalWidth === 0) img.style.display = 'none';
+                });
+              }
             });
           }
+        }
+
+        function registrarEstadoHistorico() {
+          try {
+            window.history.pushState({ gcPage: Date.now() }, '', window.location.href);
+          } catch (e) {}
+        }
+
+        function atualizarBotaoVoltarFlutuante() {
+          let btn = document.getElementById('gc-floating-back');
+          if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'gc-floating-back';
+            btn.type = 'button';
+            btn.innerHTML = '&#8592; Voltar';
+            btn.onclick = function () { executarVoltarInteligente(); };
+            document.body.appendChild(btn);
+          }
+          const temModalAberto = Boolean(
+            document.querySelector('[role="dialog"], .fixed.inset-0, #gc-fora-local-modal')
+          );
+          const jaTemBotaoVoltar = Array.from(document.querySelectorAll('button, a')).some(
+            (el) => el.id !== 'gc-floating-back' && /voltar/i.test(el.textContent || '')
+          );
+          btn.style.display = (temModalAberto && !jaTemBotaoVoltar) ? 'flex' : 'none';
+        }
+
+        function executarVoltarInteligente() {
+          const modalFora = document.getElementById('gc-fora-local-modal');
+          if (modalFora) { modalFora.remove(); return true; }
+
+          const botoes = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+          const btnVoltar = botoes.find((el) => {
+            if (el.id === 'gc-floating-back') return false;
+            const txt = (el.textContent || '').trim();
+            const aria = (el.getAttribute('aria-label') || '').trim();
+            return /^(←\s*)?voltar$/i.test(txt) || /^fechar$/i.test(txt) || /voltar|close|back/i.test(aria);
+          });
+          if (btnVoltar) { btnVoltar.click(); return true; }
+
+          if (window.history.length > 1) {
+            window.history.back();
+            return true;
+          }
+          return false;
+        }
+
+        window.addEventListener('popstate', function () {
+          executarVoltarInteligente();
+          registrarEstadoHistorico();
+        });
+
+        document.addEventListener('backbutton', function (e) {
+          e.preventDefault();
+          executarVoltarInteligente();
+        }, false);
+
+        function obterIdOSAtual() {
+          const matchUrl = window.location.href.match(/os[-_/=](\d+)/i);
+          if (matchUrl) return parseInt(matchUrl.at(1), 10);
+          const textoTela = document.body ? document.body.innerText : '';
+          const matchTela = textoTela.match(/OS-(\d+)/i);
+          if (matchTela) return parseInt(matchTela.at(1), 10);
+          return null;
+        }
+
+        function abrirSeletorFotoNativo(usarCamera) {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = 'image/*';
+          if (usarCamera) input.setAttribute('capture', 'environment');
+
+          input.onchange = async function () {
+            const file = input.files && input.files.item(0);
+            if (!file) return;
+
+            const idos = obterIdOSAtual();
+            if (!idos) {
+              alert('Não foi possível identificar o número da OS nesta tela.');
+              return;
+            }
+
+            mostrarModalProgressoGPS('Processando e salvando foto na OS-' + idos + '...');
+
+            const reader = new FileReader();
+            reader.onload = function (ev) {
+              const img = new Image();
+              img.onload = async function () {
+                try {
+                  const canvas = document.createElement('canvas');
+                  const scale = img.width > 1024 ? 1024 / img.width : 1;
+                  canvas.width = Math.round(img.width * scale);
+                  canvas.height = Math.round(img.height * scale);
+                  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                  const fotoBase64 = canvas.toDataURL('image/jpeg', 0.75);
+                  const tamanhoBytes = Math.round((fotoBase64.length * 3) / 4);
+                  const nomeArquivo = (usarCamera ? 'camera_' : 'galeria_') + Date.now() + '.jpg';
+
+                  const inputApp = document.querySelector('input[type="file"]');
+                  if (inputApp) {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    inputApp.files = dt.files;
+                    inputApp.dispatchEvent(new Event('change', { bubbles: true }));
+                  }
+
+                  if (lastSupabaseUrl && lastSupabaseHeaders.apikey) {
+                    await enviarOuEnfileirar(
+                      `${lastSupabaseUrl}/rest/v1/tbosanexo`,
+                      'POST',
+                      lastSupabaseHeaders,
+                      {
+                        idos: idos,
+
+                                                tipoanexo: 'FOTO',
+                        tipofoto: 'SERVICO',
+                        nomeanexo: nomeArquivo,
+                        arquivo_url: fotoBase64,
+                        mime_type: 'image/jpeg',
+                        tamanho_bytes: tamanhoBytes,
+                        observacao: usarCamera ? 'Foto capturada pela câmera' : 'Foto carregada da galeria',
+                        origem_registro: 'APP',
+                        status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
+                        data_upload: new Date().toISOString()
+                      }
+                    );
+                  }
+                  fecharModalProgressoGPS();
+                  alert('Foto salva com sucesso na OS-' + idos + '!');
+                } catch (err) {
+                  fecharModalProgressoGPS();
+                  alert('Erro ao salvar a foto: ' + (err.message || 'tente novamente.'));
+                }
+              };
+              img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+          };
+
+          input.click();
+        }
+
+        document.addEventListener('click', function (e) {
+          const alvo = e.target.closest('button, [role="button"], div');
+          if (!alvo) return;
+          const texto = (alvo.textContent || '').trim();
+          const naTelaFinalizar = document.body && /Finalizar OS|Fotos do servi/i.test(document.body.innerText);
+          if (!naTelaFinalizar) return;
+
+          if (/^Camera$/i.test(texto) || /^Câmera$/i.test(texto)) {
+            e.preventDefault();
+            e.stopPropagation();
+            abrirSeletorFotoNativo(true);
+          } else if (/^Carregar$/i.test(texto)) {
+            e.preventDefault();
+            e.stopPropagation();
+            abrirSeletorFotoNativo(false);
+          }
+        }, true);
+
+        const observer = new MutationObserver(function (mutations) {
+          for (let i = 0; i < mutations.length; i++) {
+            const m = mutations.item(i);
+            if (m.type === 'characterData') {
+              corrigirTextosQuebrados(m.target);
+            } else {
+              m.addedNodes.forEach(function (n) {
+                if (n.nodeType === 1 || n.nodeType === 3) corrigirTextosQuebrados(n);
+              });
+            }
+          }
+          atualizarBotaoVoltarFlutuante();
         });
 
         window.addEventListener('DOMContentLoaded', function () {
+          registrarEstadoHistorico();
           corrigirTextosQuebrados(document.body);
-          observer.observe(document.body, { childList: true, subtree: true });
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
         });
 
-        // 3. Utilitários GPS e Haversine
         function parseCoordenadas(texto) {
           if (!texto || typeof texto !== 'string') return null;
           const match = texto.match(/(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)/);
           if (!match) return null;
-          const lat = parseFloat(match.slice(1, 2).join(''));
-          const lng = parseFloat(match.slice(2, 3).join(''));
+          const lat = parseFloat(match.at(1));
+          const lng = parseFloat(match.at(2));
           if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) return null;
           return { lat, lng };
         }
@@ -115,6 +593,19 @@
         }
 
         async function obterCliente(idcliente, baseUrl, headers) {
+          if (navigator.onLine && baseUrl) {
+            try {
+              const reqHeaders = Object.assign({}, lastSupabaseHeaders, headers);
+              const res = await originalFetch(
+                `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,rota_mapa`,
+                { method: 'GET', headers: reqHeaders }
+              );
+              if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data) && data.length > 0) return data.at(0);
+              }
+            } catch (e) {}
+          }
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
@@ -127,19 +618,10 @@
               } catch (e) {}
             }
           }
-          if (navigator.onLine && baseUrl) {
-            try {
-              const res = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers });
-              if (res.ok) {
-                const data = await res.json();
-                if (Array.isArray(data) && data.length > 0) return data.at(0);
-              }
-            } catch (e) {}
-          }
           return null;
         }
 
-        function obterOSDoCache(idos) {
+               function obterOSDoCache(idos) {
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbos')) {
@@ -173,8 +655,11 @@
           }
         }
 
-               async function enviarOuEnfileirar(url, method, headers, bodyObj) {
-          const cleanHeaders = Object.assign({}, headers, { 'Content-Type': 'application/json', 'Prefer': 'return=minimal' });
+        async function enviarOuEnfileirar(url, method, headers, bodyObj, aguardarResposta) {
+          const cleanHeaders = Object.assign({}, lastSupabaseHeaders, headers, {
+            'Content-Type': 'application/json',
+            'Prefer': aguardarResposta ? 'return=representation' : 'return=minimal'
+          });
           const bodyStr = JSON.stringify(bodyObj);
           const enfileirar = () => {
             const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
@@ -186,8 +671,11 @@
           try {
             const res = await originalFetch(url, { method, headers: cleanHeaders, body: bodyStr });
             if (!res.ok && res.status >= 500) throw new Error('Erro servidor');
-          } catch (e) { enfileirar(); }
-          return true;
+            return res.ok;
+          } catch (e) {
+            enfileirar();
+            return false;
+          }
         }
 
         function mostrarModalProgressoGPS(texto) {
@@ -196,7 +684,7 @@
             modal = document.createElement('div');
             modal.id = 'gc-gps-progress';
             modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;';
-            modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px;">Verificando Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151;"></div></div>';
+            modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px;">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151;"></div></div>';
             document.body.appendChild(modal);
           }
           document.getElementById('gc-gps-progress-msg').textContent = texto;
@@ -212,21 +700,21 @@
             const overlay = document.createElement('div');
             overlay.id = 'gc-fora-local-modal';
             overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;font-family:sans-serif;';
-            overlay.innerHTML = `<div style="background:#fff;border-radius:12px;padding:20px;max-width:420px;width:100%;max-height:90vh;overflow-y:auto;">
-              <div style="background:#fef2f2;border-left:4px solid #dc2626;padding:10px 12px;border-radius:6px;margin-bottom:14px;">
-                <div style="font-weight:bold;color:#991b1b;font-size:15px;">Atenção: Fora do local cadastrado</div>
-                <div style="color:#7f1d1d;font-size:13px;margin-top:4px;">Distância: <strong>${distanciaMetros}m</strong> (limite 200m). Tire foto obrigatória e informe a observação.</div>
-              </div>
-              <label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">1. Foto obrigatória *</label>
-              <input id="gc-fora-foto" type="file" accept="image/*" capture="environment" style="width:100%;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;" />
-              <img id="gc-fora-preview" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-bottom:12px;" />
-              <label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">2. Observação *</label>
-              <textarea id="gc-fora-obs" rows="3" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:14px;">Fora do local - </textarea>
-              <div id="gc-fora-erro" style="display:none;color:#dc2626;font-size:12px;font-weight:bold;margin-bottom:10px;"></div>
-              <div style="display:flex;gap:10px;justify-content:flex-end;">
-                <button id="gc-fora-cancelar" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:bold;">Cancelar</button>
-                <button id="gc-fora-confirmar" type="button" style="padding:10px 16px;border-radius:8px;border:none;background:#15803d;color:#fff;font-weight:bold;">Autorizar e Abrir OS</button>
-              </div></div>`;
+            overlay.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:420px;width:100%;max-height:90vh;overflow-y:auto;">' +
+              '<div style="background:#fef2f2;border-left:4px solid #dc2626;padding:10px 12px;border-radius:6px;margin-bottom:14px;">' +
+              '<div style="font-weight:bold;color:#991b1b;font-size:15px;">5ª Tentativa: Fora do local cadastrado</div>' +
+              '<div style="color:#7f1d1d;font-size:13px;margin-top:4px;">Distância atual: <strong>' + distanciaMetros + 'm</strong> (limite 200m). Tire foto obrigatória e informe a observação para liberar a OS.</div>' +
+              '</div>' +
+              '<label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">1. Foto obrigatória *</label>' +
+              '<input id="gc-fora-foto" type="file" accept="image/*" capture="environment" style="width:100%;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;" />' +
+              '<img id="gc-fora-preview" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-bottom:12px;" />' +
+              '<label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">2. Observação *</label>' +
+              '<textarea id="gc-fora-obs" rows="3" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:14px;">Fora do local - </textarea>' +
+              '<div id="gc-fora-erro" style="display:none;color:#dc2626;font-size:12px;font-weight:bold;margin-bottom:10px;"></div>' +
+              '<div style="display:flex;gap:10px;justify-content:flex-end;">' +
+              '<button id="gc-fora-cancelar" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:bold;">Cancelar</button>' +
+              '<button id="gc-fora-confirmar" type="button" style="padding:10px 16px;border-radius:8px;border:none;background:#15803d;color:#fff;font-weight:bold;">Autorizar e Abrir OS</button>' +
+              '</div></div>';
             document.body.appendChild(overlay);
 
             const inputFoto = document.getElementById('gc-fora-foto');
@@ -259,7 +747,10 @@
               reader.readAsDataURL(file);
             });
 
-            document.getElementById('gc-fora-cancelar').onclick = () => { overlay.remove(); reject(new Error('Abertura de OS cancelada pelo operador.')); };
+            document.getElementById('gc-fora-cancelar').onclick = () => {
+              overlay.remove();
+              reject(new Error('Abertura de OS cancelada pelo operador.'));
+            };
             document.getElementById('gc-fora-confirmar').onclick = () => {
               const obsTexto = (textareaObs.value || '').trim();
               if (!fotoBase64) { erroBox.textContent = 'Tire uma foto obrigatória antes de continuar.'; erroBox.style.display = 'block'; return; }
@@ -286,45 +777,89 @@
 
           if (!coordSalva) {
             try {
-              mostrarModalProgressoGPS('Primeiro acesso: capturando GPS do cliente automaticamente...');
+              mostrarModalProgressoGPS('Primeiro acesso neste cliente: capturando e salvando localização no SGAE...');
               const gps = await lerGPSUnico();
-              fecharModalProgressoGPS();
               const coordPura = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
               atualizarCacheCliente(idcliente, coordPura);
-              await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`, 'PATCH', headers, { rota_mapa: coordPura, data_alteracao: new Date().toISOString() });
-            } catch (e) { fecharModalProgressoGPS(); }
+              await enviarOuEnfileirar(
+                `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`,
+
+                                'PATCH',
+                headers,
+                {
+                  rota_mapa: coordPura,
+                  latitude: String(gps.lat.toFixed(6)),
+                  longitude: String(gps.lng.toFixed(6)),
+                  data_alteracao: new Date().toISOString()
+                },
+                true
+              );
+              fecharModalProgressoGPS();
+            } catch (e) {
+              fecharModalProgressoGPS();
+            }
             return bodyObj;
           }
 
-          let ultimaLeitura = null, menorDistancia = Infinity;
-          for (let tentativa = 1; tentativa <= 5; tentativa++) {
-            try {
-              mostrarModalProgressoGPS(`Verificando localização (tentativa ${tentativa} de 5)...`);
-              const gps = await lerGPSUnico();
-              const dist = calcularDistanciaMetros(gps.lat, gps.lng, coordSalva.lat, coordSalva.lng);
-              if (dist < menorDistancia) { menorDistancia = dist; ultimaLeitura = gps; }
-              if (dist <= RAIO_MAXIMO_METROS) { fecharModalProgressoGPS(); return bodyObj; }
-              if (tentativa < 5) await new Promise((r) => setTimeout(r, 1500));
-            } catch (err) {
-              if (tentativa === 5 && !ultimaLeitura) { fecharModalProgressoGPS(); throw new Error('Ative o GPS do aparelho para abrir a OS.'); }
+          const chaveTentativas = TENTATIVAS_PREFIX + (idos || idcliente);
+          let tentativasFeitas = parseInt(localStorage.getItem(chaveTentativas) || '0', 10) + 1;
+          localStorage.setItem(chaveTentativas, String(tentativasFeitas));
+
+          let leituraAtual = null;
+          let distanciaAtual = Infinity;
+
+          try {
+            mostrarModalProgressoGPS(`Verificando localização da OS (tentativa ${tentativasFeitas} de 5)...`);
+            leituraAtual = await lerGPSUnico();
+            distanciaAtual = calcularDistanciaMetros(leituraAtual.lat, leituraAtual.lng, coordSalva.lat, coordSalva.lng);
+            fecharModalProgressoGPS();
+          } catch (err) {
+            fecharModalProgressoGPS();
+            if (tentativasFeitas < 5) {
+              throw new Error(`Não foi possível obter o GPS (tentativa ${tentativasFeitas} de 5). Ative a localização e tente abrir a OS novamente.`);
             }
           }
-          fecharModalProgressoGPS();
 
-          const autorizacao = await solicitarAutorizacaoForaDoLocal(menorDistancia, ultimaLeitura);
-          const coordAtualStr = ultimaLeitura ? `${ultimaLeitura.lat.toFixed(6)}, ${ultimaLeitura.lng.toFixed(6)}` : 'GPS indisponível';
-          const registroObs = `[${autorizacao.observacao} | Distância: ${menorDistancia}m | GPS: ${coordAtualStr}]`;
+          if (distanciaAtual <= RAIO_MAXIMO_METROS) {
+            localStorage.removeItem(chaveTentativas);
+            return bodyObj;
+          }
+
+          if (tentativasFeitas < 5) {
+            throw new Error(
+              `Você está a ${distanciaAtual}m do local cadastrado (limite 200m). Aproxime-se do cliente e tente abrir novamente (tentativa ${tentativasFeitas} de 5).`
+            );
+          }
+
+          const autorizacao = await solicitarAutorizacaoForaDoLocal(distanciaAtual, leituraAtual);
+          localStorage.removeItem(chaveTentativas);
+
+          const coordAtualStr = leituraAtual ? `${leituraAtual.lat.toFixed(6)}, ${leituraAtual.lng.toFixed(6)}` : 'GPS indisponível';
+          const registroObs = `[${autorizacao.observacao} | Distância: ${distanciaAtual}m | GPS: ${coordAtualStr}]`;
           const obsAnterior = bodyObj.observacao_os || (osCache && osCache.observacao_os) || '';
-                    bodyObj.observacao_os = obsAnterior ? `${obsAnterior}\n${registroObs}` : registroObs;
+          bodyObj.observacao_os = obsAnterior ? `${obsAnterior}\n${registroObs}` : registroObs;
 
           if (idos) {
-            await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', headers, {
-              idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome,
-              arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho,
-              observacao: `${autorizacao.observacao} (${menorDistancia}m - GPS: ${coordAtualStr})`,
-              local: coordAtualStr, origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
-              data_upload: new Date().toISOString()
-            });
+            await enviarOuEnfileirar(
+              `${baseUrl}/rest/v1/tbosanexo`,
+              'POST',
+              headers,
+              {
+                idos,
+                tipoanexo: 'FOTO',
+                tipofoto: 'FORA_DO_LOCAL',
+                nomeanexo: autorizacao.fotoNome,
+                arquivo_url: autorizacao.fotoBase64,
+                mime_type: autorizacao.fotoMime,
+                tamanho_bytes: autorizacao.fotoTamanho,
+                observacao: `${autorizacao.observacao} (${distanciaAtual}m - GPS: ${coordAtualStr})`,
+                local: coordAtualStr,
+                origem_registro: 'APP',
+                status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
+                data_upload: new Date().toISOString()
+              },
+              true
+            );
           }
           return bodyObj;
         }
@@ -373,7 +908,7 @@
           if (init.headers) {
             if (init.headers instanceof Headers) init.headers.forEach((v, k) => { serializableHeaders[k] = v; });
             else Object.assign(serializableHeaders, init.headers);
-            if (serializableHeaders.apikey) lastSupabaseHeaders = serializableHeaders;
+            if (serializableHeaders.apikey) Object.assign(lastSupabaseHeaders, serializableHeaders);
           }
 
           if (method === 'GET') {
@@ -389,26 +924,32 @@
               } catch (err) {
                 const cached = localStorage.getItem(cacheKey);
                 if (cached) return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-                throw err;
+                return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
               }
             }
             return new Response(localStorage.getItem(cacheKey) || '[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           }
 
           let currentBody = init.body || null;
-          if ((method === 'PATCH' || method === 'POST') && url.includes('/rest/v1/tbos') && typeof currentBody === 'string') {
+          if ((method === 'PATCH' || method === 'POST') && url.includes('/rest/v1/tbos') && !url.includes('/rest/v1/tbosanexo') && typeof currentBody === 'string') {
             try {
               const parsedBody = JSON.parse(currentBody);
-              const isAberturaOS = Boolean(parsedBody.datahora_inicio) || parsedBody.situacaoos === 2 || parsedBody.situacaoos === 1;
-              if (isAberturaOS && !parsedBody._gps_validado) {
+              const ehFinalizacao = Boolean(parsedBody.datahora_fim) || parsedBody.situacaoos === 3;
+              const ehAberturaOS = !ehFinalizacao && (Boolean(parsedBody.datahora_inicio) || parsedBody.situacaoos === 2);
+
+              if (ehAberturaOS && !parsedBody._gps_validado) {
                 const bodyAtualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsedBody);
                 delete bodyAtualizado._gps_validado;
                 currentBody = JSON.stringify(bodyAtualizado);
                 init = Object.assign({}, init, { body: currentBody });
               }
             } catch (err) {
-              if (err && err.message && (err.message.includes('cancelada') || err.message.includes('Ative o GPS'))) {
-                return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+              if (err && err.message) {
+                alert(err.message);
+                return new Response(JSON.stringify({ message: err.message }), {
+                  status: 400,
+                  headers: { 'Content-Type': 'application/json; charset=utf-8' }
+                });
               }
             }
           }
@@ -437,6 +978,3 @@
     <div id="root"></div>
   </body>
 </html>
-
-
-        
