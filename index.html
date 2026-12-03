@@ -60,6 +60,38 @@
         border-radius: 50%;
         object-fit: contain;
       }
+
+      /* Limita apenas fotos abertas em zoom/modal sem afetar a logo do cabeçalho */
+      .fixed.inset-0 img,
+      [role="dialog"] img,
+      img[src^="data:image"] {
+        max-height: 62vh !important;
+        max-width: 92vw !important;
+        width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
+        border-radius: 8px;
+      }
+
+      #gc-modal-back-btn {
+        position: fixed;
+        top: 14px;
+        left: 14px;
+        z-index: 100005;
+        background: #15803d;
+        color: #ffffff;
+        border: none;
+        border-radius: 999px;
+        padding: 9px 16px;
+        font-family: sans-serif;
+        font-size: 14px;
+        font-weight: bold;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+        display: none;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
     </style>
 
     <script>
@@ -71,7 +103,85 @@
         const originalFetch = window.fetch.bind(window);
         let lastSupabaseUrl = 'https://supabase.co';
         let lastSupabaseHeaders = {};
+        let acaoUsuarioAtiva = false;
+        let timerAcaoUsuario = null;
 
+        function dispararSpinnerPorAcao() {
+          acaoUsuarioAtiva = true;
+          mostrarLogoSincronizandoCentral(true);
+          clearTimeout(timerAcaoUsuario);
+          timerAcaoUsuario = setTimeout(function () {
+            acaoUsuarioAtiva = false;
+            mostrarLogoSincronizandoCentral(false);
+          }, 2200);
+        }
+
+        // Ativa a logo girando SOMENTE quando o usuário clica em botões de ação/sincronização
+        document.addEventListener('click', function (e) {
+          const btn = e.target.closest('button, [role="button"]');
+          if (!btn) return;
+          const txt = (btn.textContent || '').trim();
+          const aria = (btn.getAttribute('aria-label') || '').trim();
+          const ehAcao = /sincronizar|atualizar|salvar|finalizar|abrir|iniciar|confirmar|enviar/i.test(txt + ' ' + aria) ||
+            (btn.querySelector('svg') && txt === '' && btn.closest('header, nav'));
+          if (ehAcao) {
+            dispararSpinnerPorAcao();
+          }
+        }, true);
+
+        // Botão Voltar visível apenas quando abre foto/documento em tela cheia
+        function fecharVisualizadorAberto() {
+          const docViewer = document.getElementById('gc-doc-viewer');
+          if (docViewer) { docViewer.remove(); atualizarBotaoVoltarModal(); return true; }
+          const fecharBtn = Array.from(document.querySelectorAll('.fixed.inset-0 button, [role="dialog"] button')).find(
+            (b) => /fechar|voltar|×|x/i.test((b.textContent || '').trim()) || /close|fechar|voltar/i.test(b.getAttribute('aria-label') || '')
+          );
+          if (fecharBtn) { fecharBtn.click(); return true; }
+          const overlay = document.querySelector('.fixed.inset-0, [role="dialog"]');
+          if (overlay) { overlay.click(); return true; }
+          return false;
+        }
+
+        function atualizarBotaoVoltarModal() {
+          if (!document.body) return;
+          let backBtn = document.getElementById('gc-modal-back-btn');
+          if (!backBtn) {
+            backBtn = document.createElement('button');
+            backBtn.id = 'gc-modal-back-btn';
+            backBtn.type = 'button';
+            backBtn.innerHTML = '&#8592; Voltar';
+            backBtn.onclick = function (ev) {
+              ev.stopPropagation();
+              fecharVisualizadorAberto();
+            };
+            document.body.appendChild(backBtn);
+          }
+          const temZoomOuDoc = Boolean(
+            document.getElementById('gc-doc-viewer') ||
+            document.querySelector('.fixed.inset-0 img, [role="dialog"] img')
+          );
+          backBtn.style.display = temZoomOuDoc ? 'flex' : 'none';
+        }
+
+        // Visualizador interno para Documentos da OS (Ordem de Serviço, Laudo, Certificado) no Android
+        function abrirDocumentoNoApp(url) {
+          if (!url) return false;
+          const str = String(url);
+          const ehDoc = str.startsWith('blob:') || str.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(str);
+          if (!ehDoc) return false;
+
+          let viewer = document.getElementById('gc-doc-viewer');
+          if (viewer) viewer.remove();
+          viewer = document.createElement('div');
+          viewer.id = 'gc-doc-viewer';
+          viewer.style.cssText = 'position:fixed;inset:0;background:#ffffff;z-index:100004;display:flex;flex-direction:column;padding-top:56px;';
+          viewer.innerHTML = '<iframe src="' + str + '" style="flex:1;width:100%;border:none;"></iframe>';
+          document.body.appendChild(viewer);
+          atualizarBotaoVoltarModal();
+          return true;
+        }
+
+        // 1. Corretor de acentuação quebrada
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
           return str
@@ -94,7 +204,7 @@
             .replace(/Ãrea/g, 'Área');
         }
 
-        function corrigirTextosNaTela() {
+        setInterval(function () {
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
           let node;
@@ -105,10 +215,10 @@
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
-        }
+          atualizarBotaoVoltarModal();
+        }, 350);
 
-        setInterval(corrigirTextosNaTela, 400);
-
+        // 2. Interceptador de Maps e Documentos PDF no Android APK
         function abrirNoMapsAndroid(url) {
           if (!url) return false;
           const str = String(url);
@@ -126,8 +236,10 @@
         const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
           if (abrirNoMapsAndroid(url)) return null;
+          if (abrirDocumentoNoApp(url)) return null;
           return originalOpen(url, target, features);
         };
+        // 3. Utilitários GPS (Decimal e DMS)
         function dmsParaDecimal(graus, min, seg, hemi) {
           let dec = parseFloat(graus) + parseFloat(min) / 60 + parseFloat(seg) / 3600;
           if (hemi === 'S' || hemi === 'W' || hemi === 'O') dec = -Math.abs(dec);
@@ -237,6 +349,7 @@
             }
           }
         }
+
         async function enviarOuEnfileirar(url, method, headers, bodyObj, aguardarResposta) {
           const cleanHeaders = Object.assign({}, lastSupabaseHeaders, headers, {
             'Content-Type': 'application/json',
@@ -259,7 +372,6 @@
             return false;
           }
         }
-
         function mostrarModalProgressoGPS(texto) {
           let modal = document.getElementById('gc-gps-progress');
           if (!modal) {
@@ -451,7 +563,7 @@
         }
 
         function updateBanner(sincronizandoAtivo) {
-          mostrarLogoSincronizandoCentral(Boolean(sincronizandoAtivo));
+          mostrarLogoSincronizandoCentral(Boolean(sincronizandoAtivo || acaoUsuarioAtiva));
           const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
           let banner = document.getElementById('gc-offline-banner');
           if (!navigator.onLine || queue.length > 0) {
@@ -550,15 +662,10 @@
             return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           }
 
-          updateBanner(true);
-          try {
-            return await originalFetch(input, init);
-          } finally {
-            setTimeout(() => updateBanner(false), 600);
-          }
+          return originalFetch(input, init);
         };
 
-        window.addEventListener('online', () => { updateBanner(true); syncQueue(); });
+        window.addEventListener('online', () => { updateBanner(false); syncQueue(); });
         window.addEventListener('offline', () => updateBanner(false));
         window.addEventListener('load', () => { updateBanner(false); syncQueue(); });
       })();
