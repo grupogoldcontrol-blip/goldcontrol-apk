@@ -61,19 +61,6 @@
         object-fit: contain;
       }
 
-      /* Limita apenas fotos abertas em zoom/modal sem afetar a logo do cabeçalho */
-      .fixed.inset-0 img,
-      [role="dialog"] img,
-      img[src^="data:image"] {
-        max-height: 62vh !important;
-        max-width: 92vw !important;
-        width: auto !important;
-        height: auto !important;
-        object-fit: contain !important;
-        border-radius: 8px;
-      }
-
-      #gc-modal-back-btn {
         position: fixed;
         top: 14px;
         left: 14px;
@@ -163,23 +150,30 @@
           backBtn.style.display = temZoomOuDoc ? 'flex' : 'none';
         }
 
-        // Visualizador interno para Documentos da OS (Ordem de Serviço, Laudo, Certificado) no Android
-        function abrirDocumentoNoApp(url) {
+        // Abre Documentos (PDF) e Fotos do Supabase Storage no navegador/visualizador nativo do Android (com barra de Voltar < embaixo)
+        function abrirArquivoExternoAndroid(url) {
           if (!url) return false;
           const str = String(url);
-          const ehDoc = str.startsWith('blob:') || str.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(str);
-          if (!ehDoc) return false;
+          const ehStorageOuArquivo = /supabase\.co\/storage\/v1/i.test(str) || /\.pdf(\?|$)/i.test(str) || /\.(jpg|jpeg|png|webp)(\?|$)/i.test(str);
+          if (!ehStorageOuArquivo) return false;
 
-          let viewer = document.getElementById('gc-doc-viewer');
-          if (viewer) viewer.remove();
-          viewer = document.createElement('div');
-          viewer.id = 'gc-doc-viewer';
-          viewer.style.cssText = 'position:fixed;inset:0;background:#ffffff;z-index:100004;display:flex;flex-direction:column;padding-top:56px;';
-          viewer.innerHTML = '<iframe src="' + str + '" style="flex:1;width:100%;border:none;"></iframe>';
-          document.body.appendChild(viewer);
-          atualizarBotaoVoltarModal();
+          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser) {
+            window.Capacitor.Plugins.Browser.open({ url: str });
+          } else {
+            originalOpen(str, '_system');
+          }
           return true;
         }
+
+        document.addEventListener('click', function (e) {
+          const link = e.target.closest('a');
+          if (!link) return;
+          const href = link.getAttribute('href') || link.href || '';
+          if (abrirArquivoExternoAndroid(href)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
 
         // 1. Corretor de acentuação quebrada
         function limparTexto(str) {
@@ -215,10 +209,9 @@
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
-          atualizarBotaoVoltarModal();
         }, 350);
 
-        // 2. Interceptador de Maps e Documentos PDF no Android APK
+        // 2. Interceptador de Maps no Android APK
         function abrirNoMapsAndroid(url) {
           if (!url) return false;
           const str = String(url);
@@ -235,6 +228,11 @@
 
         const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
+          if (abrirNoMapsAndroid(url)) return null;
+          if (abrirArquivoExternoAndroid(url)) return null;
+          return originalOpen(url, target, features);
+        };
+
           if (abrirNoMapsAndroid(url)) return null;
           if (abrirDocumentoNoApp(url)) return null;
           return originalOpen(url, target, features);
