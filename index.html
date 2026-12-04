@@ -124,6 +124,65 @@
             .replace(/Ãrea/g, 'Área');
         }
 
+        // Injeta <input type="file"> transparente sobre os botões "Câmera" e "Carregar" para abrir câmera/galeria no Android APK
+        function repassarFotoParaReact(file) {
+          if (!file) return;
+          const inputsReact = Array.from(document.querySelectorAll('input[type="file"]'))
+            .filter((inp) => !inp.classList.contains('gc-native-picker'));
+          if (inputsReact.length === 0) return;
+          try {
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            inputsReact.forEach((inp) => {
+              inp.files = dt.files;
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              inp.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+          } catch (e) {}
+        }
+
+        function ativarBotoesCameraEGaleria() {
+          if (!document.body) return;
+          const botoes = document.querySelectorAll('button, [role="button"], label, div');
+          botoes.forEach((el) => {
+            if (el.dataset.gcCameraReady) return;
+            const txt = (el.textContent || '').trim();
+            const ehCamera = /^Camera$/i.test(txt) || /^Câmera$/i.test(txt);
+            const ehCarregar = /^Carregar$/i.test(txt);
+            if (!ehCamera && !ehCarregar) return;
+            if (el.children.length > 2) return;
+
+            el.dataset.gcCameraReady = '1';
+            el.style.position = 'relative';
+            el.style.overflow = 'hidden';
+
+            const picker = document.createElement('input');
+            picker.type = 'file';
+            picker.accept = 'image/*';
+            picker.className = 'gc-native-picker';
+            picker.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:0.01;z-index:50;cursor:pointer;font-size:0;';
+            if (ehCamera) {
+              picker.setAttribute('capture', 'environment');
+            } else {
+              picker.setAttribute('multiple', 'multiple');
+            }
+
+            picker.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+            });
+
+            picker.addEventListener('change', function () {
+              if (!picker.files || picker.files.length === 0) return;
+              for (let i = 0; i < picker.files.length; i++) {
+                repassarFotoParaReact(picker.files.item(i));
+              }
+              picker.value = '';
+            });
+
+            el.appendChild(picker);
+          });
+        }
+
         setInterval(function () {
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
@@ -135,7 +194,9 @@
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
-        }, 450);
+          ativarBotoesCameraEGaleria();
+        }, 400);
+
 
         const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
