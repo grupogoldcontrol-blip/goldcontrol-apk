@@ -250,7 +250,26 @@
             .replace(/Ã\u0095/g, 'Õ').replace(/Ã\u0087/g, 'Ç');
         }
 
-        // Intercepta Capacitor Camera plugin caso o app o utilize nativamente
+        let ultimoBotaoClicado = '';
+        document.addEventListener('pointerdown', function (e) {
+          const btn = e.target.closest('button, [role="button"], label');
+          if (btn) ultimoBotaoClicado = (btn.textContent || '').trim();
+        }, true);
+
+        const origNativeInputClick = HTMLInputElement.prototype.click;
+        HTMLInputElement.prototype.click = function () {
+          if (this.type === 'file') {
+            this.setAttribute('accept', 'image/*');
+            if (/c[aâ]mera/i.test(ultimoBotaoClicado)) {
+              this.setAttribute('capture', 'environment');
+            } else {
+              this.removeAttribute('capture');
+              this.setAttribute('multiple', 'multiple');
+            }
+          }
+          return origNativeInputClick.apply(this, arguments);
+        };
+
         function registrarBridgeCameraCapacitor() {
           if (!window.Capacitor) return;
           window.Capacitor.Plugins = window.Capacitor.Plugins || {};
@@ -274,71 +293,10 @@
                   };
                   reader.readAsDataURL(file);
                 };
-                inp.click();
+                origNativeInputClick.call(inp);
               });
             }
           };
-        }
-
-        function repassarFotoParaReact(file, elBotao, ehCamera) {
-          if (!file) return;
-          const inputsDOM = Array.from(document.querySelectorAll('input[type="file"]'))
-            .filter((inp) => !inp.classList.contains('gc-native-picker'));
-
-          const alvos = inputsDOM.length > 1
-            ? [ehCamera ? inputsDOM.at(0) : inputsDOM.at(1)]
-            : (inputsDOM.length === 1 ? [inputsDOM.at(0)] : (ultimoInputReact ? [ultimoInputReact] : []));
-
-          alvos.forEach(function (alvo) {
-            if (!alvo) return;
-            try {
-              const dt = new DataTransfer();
-              dt.items.add(file);
-              const nativeFilesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files').set;
-              nativeFilesSetter.call(alvo, dt.files);
-              alvo.dispatchEvent(new Event('input', { bubbles: true }));
-              alvo.dispatchEvent(new Event('change', { bubbles: true }));
-              const reactPropKey = Object.keys(alvo).find((k) => k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$'));
-              if (reactPropKey && alvo[reactPropKey] && typeof alvo[reactPropKey].onChange === 'function') {
-                alvo[reactPropKey].onChange({ target: alvo, currentTarget: alvo });
-              }
-            } catch (e) {}
-          });
-        }
-
-        function ativarBotoesCameraEGaleria() {
-          if (!document.body) return;
-          const botoes = document.querySelectorAll('button, [role="button"], label, div');
-          botoes.forEach((el) => {
-            if (el.dataset.gcCameraReady) return;
-            const txt = (el.textContent || '').trim();
-            const ehCamera = /^Camera$/i.test(txt) || /^Câmera$/i.test(txt);
-            const ehCarregar = /^Carregar$/i.test(txt);
-            if (!ehCamera && !ehCarregar) return;
-            if (el.children.length > 2) return;
-
-            el.dataset.gcCameraReady = '1';
-            el.style.position = 'relative';
-            el.style.overflow = 'hidden';
-
-            const picker = origCreateElement('input');
-            picker.type = 'file';
-            picker.accept = 'image/*';
-            picker.className = 'gc-native-picker';
-            picker.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:0.01;z-index:50;cursor:pointer;font-size:0;';
-            if (ehCamera) picker.setAttribute('capture', 'environment');
-            else picker.setAttribute('multiple', 'multiple');
-
-            picker.addEventListener('click', function (ev) { ev.stopPropagation(); });
-            picker.addEventListener('change', function () {
-              if (!picker.files || picker.files.length === 0) return;
-              Array.from(picker.files).forEach((f, idx) => {
-                setTimeout(() => repassarFotoParaReact(f, el, ehCamera), idx * 150);
-              });
-              picker.value = '';
-            });
-            el.appendChild(picker);
-          });
         }
 
         setInterval(function () {
@@ -368,8 +326,8 @@
               }
             }
           });
-          ativarBotoesCameraEGaleria();
         }, 350);
+
                 const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
           if (!url) return originalOpen(url, target, features);
