@@ -220,6 +220,9 @@
             dispararSpinnerAcao();
           }
         }, true);
+        
+        let ultimoInputReact = null;
+        const origCreateElement = document.createElement.bind(document);
 
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
