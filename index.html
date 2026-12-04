@@ -15,12 +15,11 @@
       #gc-center-sync {
         position: fixed;
         inset: 0;
-        background: rgba(0, 0, 0, 0.4);
+        background: rgba(0, 0, 0, 0.35);
         z-index: 100002;
         display: none;
         align-items: center;
         justify-content: center;
-        font-family: sans-serif;
         pointer-events: none;
       }
 
@@ -60,25 +59,6 @@
         border-radius: 50%;
         object-fit: contain;
       }
-
-        position: fixed;
-        top: 14px;
-        left: 14px;
-        z-index: 100005;
-        background: #15803d;
-        color: #ffffff;
-        border: none;
-        border-radius: 999px;
-        padding: 9px 16px;
-        font-family: sans-serif;
-        font-size: 14px;
-        font-weight: bold;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-        display: none;
-        align-items: center;
-        gap: 6px;
-        cursor: pointer;
-      }
     </style>
 
     <script>
@@ -88,94 +68,40 @@
         const TENTATIVAS_PREFIX = 'gc_gps_tries_';
         const RAIO_MAXIMO_METROS = 200;
         const originalFetch = window.fetch.bind(window);
-        let lastSupabaseUrl = 'https://supabase.co';
+        let lastSupabaseUrl = 'https://ovchdkrufhgjajkhcspk' + '.supabase.co';
         let lastSupabaseHeaders = {};
-        let acaoUsuarioAtiva = false;
-        let timerAcaoUsuario = null;
+        let timerSpinner = null;
 
-        function dispararSpinnerPorAcao() {
-          acaoUsuarioAtiva = true;
-          mostrarLogoSincronizandoCentral(true);
-          clearTimeout(timerAcaoUsuario);
-          timerAcaoUsuario = setTimeout(function () {
-            acaoUsuarioAtiva = false;
-            mostrarLogoSincronizandoCentral(false);
-          }, 2200);
+        function mostrarLogoSincronizandoCentral(ativo) {
+          if (!document.body) return;
+          let box = document.getElementById('gc-center-sync');
+          if (!box) {
+            box = document.createElement('div');
+            box.id = 'gc-center-sync';
+            box.innerHTML = '<div class="gc-sync-box"><div class="gc-logo-ring"><div class="gc-logo-ring-spinner"></div><img src="./logo.png" alt="Gold Control" onerror="this.style.display=\'none\'" /></div><div style="font-size:13px;font-weight:bold;color:#15803d;">Sincronizando...</div></div>';
+            document.body.appendChild(box);
+          }
+          box.style.display = ativo ? 'flex' : 'none';
         }
 
-        // Ativa a logo girando SOMENTE quando o usuário clica em botões de ação/sincronização
+        function dispararSpinnerAcao() {
+          mostrarLogoSincronizandoCentral(true);
+          clearTimeout(timerSpinner);
+          timerSpinner = setTimeout(function () {
+            mostrarLogoSincronizandoCentral(false);
+          }, 1800);
+        }
+
         document.addEventListener('click', function (e) {
           const btn = e.target.closest('button, [role="button"]');
           if (!btn) return;
           const txt = (btn.textContent || '').trim();
           const aria = (btn.getAttribute('aria-label') || '').trim();
-          const ehAcao = /sincronizar|atualizar|salvar|finalizar|abrir|iniciar|confirmar|enviar/i.test(txt + ' ' + aria) ||
-            (btn.querySelector('svg') && txt === '' && btn.closest('header, nav'));
-          if (ehAcao) {
-            dispararSpinnerPorAcao();
+          if (/sincronizar|atualizar|salvar|finalizar|confirmar/i.test(txt + ' ' + aria)) {
+            dispararSpinnerAcao();
           }
         }, true);
 
-        // Botão Voltar visível apenas quando abre foto/documento em tela cheia
-        function fecharVisualizadorAberto() {
-          const docViewer = document.getElementById('gc-doc-viewer');
-          if (docViewer) { docViewer.remove(); atualizarBotaoVoltarModal(); return true; }
-          const fecharBtn = Array.from(document.querySelectorAll('.fixed.inset-0 button, [role="dialog"] button')).find(
-            (b) => /fechar|voltar|×|x/i.test((b.textContent || '').trim()) || /close|fechar|voltar/i.test(b.getAttribute('aria-label') || '')
-          );
-          if (fecharBtn) { fecharBtn.click(); return true; }
-          const overlay = document.querySelector('.fixed.inset-0, [role="dialog"]');
-          if (overlay) { overlay.click(); return true; }
-          return false;
-        }
-
-        function atualizarBotaoVoltarModal() {
-          if (!document.body) return;
-          let backBtn = document.getElementById('gc-modal-back-btn');
-          if (!backBtn) {
-            backBtn = document.createElement('button');
-            backBtn.id = 'gc-modal-back-btn';
-            backBtn.type = 'button';
-            backBtn.innerHTML = '&#8592; Voltar';
-            backBtn.onclick = function (ev) {
-              ev.stopPropagation();
-              fecharVisualizadorAberto();
-            };
-            document.body.appendChild(backBtn);
-          }
-          const temZoomOuDoc = Boolean(
-            document.getElementById('gc-doc-viewer') ||
-            document.querySelector('.fixed.inset-0 img, [role="dialog"] img')
-          );
-          backBtn.style.display = temZoomOuDoc ? 'flex' : 'none';
-        }
-
-        // Abre Documentos (PDF) e Fotos do Supabase Storage no navegador/visualizador nativo do Android (com barra de Voltar < embaixo)
-        function abrirArquivoExternoAndroid(url) {
-          if (!url) return false;
-          const str = String(url);
-          const ehStorageOuArquivo = /supabase\.co\/storage\/v1/i.test(str) || /\.pdf(\?|$)/i.test(str) || /\.(jpg|jpeg|png|webp)(\?|$)/i.test(str);
-          if (!ehStorageOuArquivo) return false;
-
-          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser) {
-            window.Capacitor.Plugins.Browser.open({ url: str });
-          } else {
-            originalOpen(str, '_system');
-          }
-          return true;
-        }
-
-        document.addEventListener('click', function (e) {
-          const link = e.target.closest('a');
-          if (!link) return;
-          const href = link.getAttribute('href') || link.href || '';
-          if (abrirArquivoExternoAndroid(href)) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-        }, true);
-
-        // 1. Corretor de acentuação quebrada
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
           return str
@@ -209,35 +135,23 @@
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
-        }, 350);
-
-        // 2. Interceptador de Maps no Android APK
-        function abrirNoMapsAndroid(url) {
-          if (!url) return false;
-          const str = String(url);
-          if (!/google\.com\/maps|maps\.google|goo\.gl\/maps/i.test(str)) return false;
-          const decoded = decodeURIComponent(str);
-          const m = decoded.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
-          if (m) {
-            const dest = m.at(1) + ',' + m.at(2);
-            window.location.href = 'geo:' + dest + '?q=' + dest;
-            return true;
-          }
-          return false;
-        }
+        }, 450);
 
         const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
-          if (abrirNoMapsAndroid(url)) return null;
-          if (abrirArquivoExternoAndroid(url)) return null;
-          return originalOpen(url, target, features);
+          if (!url) return originalOpen(url, target, features);
+          const str = String(url);
+          if (/google\.com\/maps|maps\.google|goo\.gl\/maps/i.test(str)) {
+            const decoded = decodeURIComponent(str);
+            const m = decoded.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
+            if (m) {
+              const dest = m.at(1) + ',' + m.at(2);
+              window.location.href = 'geo:' + dest + '?q=' + dest;
+              return null;
+            }
+          }
+          return originalOpen(str, '_system');
         };
-
-          if (abrirNoMapsAndroid(url)) return null;
-          if (abrirDocumentoNoApp(url)) return null;
-          return originalOpen(url, target, features);
-        };
-        // 3. Utilitários GPS (Decimal e DMS)
         function dmsParaDecimal(graus, min, seg, hemi) {
           let dec = parseFloat(graus) + parseFloat(min) / 60 + parseFloat(seg) / 3600;
           if (hemi === 'S' || hemi === 'W' || hemi === 'O') dec = -Math.abs(dec);
@@ -358,7 +272,7 @@
             const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             queue.push({ url, init: { method, headers: cleanHeaders, body: bodyStr }, timestamp: Date.now() });
             localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
-            updateBanner(false);
+            updateBanner();
           };
           if (!navigator.onLine) { enfileirar(); return true; }
           try {
@@ -548,20 +462,7 @@
           }
           return bodyObj;
         }
-        function mostrarLogoSincronizandoCentral(ativo) {
-          if (!document.body) return;
-          let box = document.getElementById('gc-center-sync');
-          if (!box) {
-            box = document.createElement('div');
-            box.id = 'gc-center-sync';
-            box.innerHTML = '<div class="gc-sync-box"><div class="gc-logo-ring"><div class="gc-logo-ring-spinner"></div><img src="./logo.png" alt="Gold Control" onerror="this.style.display=\'none\'" /></div><div style="font-size:13px;font-weight:bold;color:#15803d;">Sincronizando...</div></div>';
-            document.body.appendChild(box);
-          }
-          box.style.display = ativo ? 'flex' : 'none';
-        }
-
-        function updateBanner(sincronizandoAtivo) {
-          mostrarLogoSincronizandoCentral(Boolean(sincronizandoAtivo || acaoUsuarioAtiva));
+        function updateBanner() {
           const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
           let banner = document.getElementById('gc-offline-banner');
           if (!navigator.onLine || queue.length > 0) {
@@ -581,8 +482,8 @@
         async function syncQueue() {
           if (!navigator.onLine) return;
           const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-          if (queue.length === 0) { updateBanner(false); return; }
-          updateBanner(true);
+          if (queue.length === 0) { updateBanner(); return; }
+          mostrarLogoSincronizandoCentral(true);
           const remaining = [];
           for (const item of queue) {
             try {
@@ -591,7 +492,8 @@
             } catch (e) { remaining.push(item); }
           }
           localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-          updateBanner(false);
+          updateBanner();
+          mostrarLogoSincronizandoCentral(false);
         }
 
         window.fetch = async function (input, init = {}) {
@@ -656,16 +558,16 @@
             const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             queue.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
             localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
-            updateBanner(false);
+            updateBanner();
             return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           }
 
           return originalFetch(input, init);
         };
 
-        window.addEventListener('online', () => { updateBanner(false); syncQueue(); });
-        window.addEventListener('offline', () => updateBanner(false));
-        window.addEventListener('load', () => { updateBanner(false); syncQueue(); });
+        window.addEventListener('online', () => { updateBanner(); syncQueue(); });
+        window.addEventListener('offline', updateBanner);
+        window.addEventListener('load', () => { updateBanner(); syncQueue(); });
       })();
     </script>
 
