@@ -271,13 +271,6 @@
         };
 
         const gcCameraBridge = {
-          _gcPatched: true,
-          checkPermissions: async function () {
-            return { camera: 'granted', photos: 'granted' };
-          },
-          requestPermissions: async function () {
-            return { camera: 'granted', photos: 'granted' };
-          },
           getPhoto: function (opts) {
             return new Promise(function (resolve, reject) {
               const inp = origCreateElement('input');
@@ -348,30 +341,22 @@
 
         function registrarBridgeCameraCapacitor() {
           if (!window.Capacitor) return;
-          try {
-            window.Capacitor.Plugins = window.Capacitor.Plugins || {};
-            const desc = Object.getOwnPropertyDescriptor(window.Capacitor.Plugins, 'Camera');
-            if (!desc || !desc.get || desc.get() !== gcCameraBridge) {
-              Object.defineProperty(window.Capacitor.Plugins, 'Camera', {
-                configurable: true,
-                enumerable: true,
-                get: function () { return gcCameraBridge; }
-              });
-            }
-          } catch (e) {}
-          try {
-            if (typeof window.Capacitor.registerPlugin === 'function' && !window.Capacitor._gcRegPatched) {
-              const origReg = window.Capacitor.registerPlugin.bind(window.Capacitor);
-              window.Capacitor.registerPlugin = function (name, impl) {
-                if (name === 'Camera') return gcCameraBridge;
-                return origReg(name, impl);
-              };
-              window.Capacitor._gcRegPatched = true;
-            }
-          } catch (e) {}
+          if (typeof window.Capacitor.nativePromise === 'function' && !window.Capacitor._gcNativePatched) {
+            const origNativePromise = window.Capacitor.nativePromise.bind(window.Capacitor);
+            window.Capacitor.nativePromise = function (pluginName, methodName, options) {
+              if (pluginName === 'Camera') {
+                if (methodName === 'getPhoto') return gcCameraBridge.getPhoto(options);
+                if (methodName === 'pickImages') return gcCameraBridge.pickImages(options);
+                if (methodName === 'checkPermissions' || methodName === 'requestPermissions') {
+                  return Promise.resolve({ camera: 'granted', photos: 'granted' });
+                }
+              }
+              return origNativePromise(pluginName, methodName, options);
+            };
+            window.Capacitor._gcNativePatched = true;
+          }
         }
         registrarBridgeCameraCapacitor();
-
 
         setInterval(function () {
           registrarBridgeCameraCapacitor();
