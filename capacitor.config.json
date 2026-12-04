@@ -3,8 +3,7 @@
   "appName": "Gold Control",
   "webDir": "www",
   "server": {
-    "androidScheme": "http",
-    "allowNavigation": ["*"]
+    "androidScheme": "http"
   },
   "android": {
     "allowMixedContent": true
