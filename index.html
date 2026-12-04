@@ -183,19 +183,21 @@
           });
         }
 
-        setInterval(function () {
+               setInterval(function () {
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
           let node;
           while ((node = walker.nextNode())) {
-            const val = node.nodeValue;
-            if (val && val.includes('Ã')) {
-              const fixed = limparTexto(val);
+            let val = node.nodeValue;
+            if (!val) continue;
+            if (val.includes('Ã') || val.trim() === 'Camera') {
+              const fixed = limparTexto(val).replace(/\bCamera\b/g, 'Câmera');
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
           ativarBotoesCameraEGaleria();
         }, 400);
+
 
 
         const originalOpen = window.open.bind(window);
@@ -350,7 +352,7 @@
           if (!modal) {
             modal = document.createElement('div');
             modal.id = 'gc-gps-progress';
-            modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;';
+            modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;body:sans-serif;';
             modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px;">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151;"></div></div>';
             document.body.appendChild(modal);
           }
