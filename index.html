@@ -270,34 +270,108 @@
           return origNativeInputClick.apply(this, arguments);
         };
 
+        const gcCameraBridge = {
+          _gcPatched: true,
+          checkPermissions: async function () {
+            return { camera: 'granted', photos: 'granted' };
+          },
+          requestPermissions: async function () {
+            return { camera: 'granted', photos: 'granted' };
+          },
+          getPhoto: function (opts) {
+            return new Promise(function (resolve, reject) {
+              const inp = origCreateElement('input');
+              inp.type = 'file';
+              inp.accept = 'image/*';
+              const isGaleria = opts && (opts.source === 'PHOTOS' || opts.source === 'PROMPT');
+              if (!isGaleria) {
+                inp.setAttribute('capture', 'environment');
+              }
+              inp.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+              document.body.appendChild(inp);
+
+              inp.onchange = function () {
+                const file = inp.files && inp.files.item(0);
+                inp.remove();
+                if (!file) return reject(new Error('User cancelled photos app'));
+                const reader = new FileReader();
+                reader.onload = function () {
+                  const dataUrl = String(reader.result || '');
+                  const base64 = dataUrl.split(',')[1] || '';
+                  resolve({
+                    base64String: base64,
+                    dataUrl: dataUrl,
+                    webPath: dataUrl,
+                    path: dataUrl,
+                    format: (file.type && file.type.split('/')[1]) || 'jpeg',
+                    saved: false
+                  });
+                };
+                reader.onerror = function () { reject(new Error('Erro ao ler imagem')); };
+                reader.readAsDataURL(file);
+              };
+
+              origNativeInputClick.call(inp);
+            });
+          },
+          pickImages: function () {
+            return new Promise(function (resolve, reject) {
+              const inp = origCreateElement('input');
+              inp.type = 'file';
+              inp.accept = 'image/*';
+              inp.setAttribute('multiple', 'multiple');
+              inp.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+              document.body.appendChild(inp);
+
+              inp.onchange = function () {
+                const files = Array.from(inp.files || []);
+                inp.remove();
+                if (files.length === 0) return reject(new Error('User cancelled photos app'));
+                Promise.all(files.map(function (file) {
+                  return new Promise(function (res) {
+                    const reader = new FileReader();
+                    reader.onload = function () {
+                      const dataUrl = String(reader.result || '');
+                      res({ webPath: dataUrl, path: dataUrl, format: 'jpeg' });
+                    };
+                    reader.readAsDataURL(file);
+                  });
+                })).then(function (photos) {
+                  resolve({ photos: photos });
+                });
+              };
+
+              origNativeInputClick.call(inp);
+            });
+          }
+        };
+
         function registrarBridgeCameraCapacitor() {
           if (!window.Capacitor) return;
-          window.Capacitor.Plugins = window.Capacitor.Plugins || {};
-          if (window.Capacitor.Plugins.Camera && window.Capacitor.Plugins.Camera._gcPatched) return;
-          window.Capacitor.Plugins.Camera = {
-            _gcPatched: true,
-            getPhoto: function (opts) {
-              return new Promise(function (resolve, reject) {
-                const inp = origCreateElement('input');
-                inp.type = 'file';
-                inp.accept = 'image/*';
-                if (!opts || opts.source !== 'PHOTOS') inp.setAttribute('capture', 'environment');
-                inp.onchange = function () {
-                  const file = inp.files && inp.files.item(0);
-                  if (!file) return reject(new Error('Cancelado'));
-                  const reader = new FileReader();
-                  reader.onload = function () {
-                    const dataUrl = String(reader.result || '');
-                    const base64 = dataUrl.split(',')[1] || '';
-                    resolve({ base64String: base64, dataUrl: dataUrl, format: 'jpeg', saved: false });
-                  };
-                  reader.readAsDataURL(file);
-                };
-                origNativeInputClick.call(inp);
+          try {
+            window.Capacitor.Plugins = window.Capacitor.Plugins || {};
+            const desc = Object.getOwnPropertyDescriptor(window.Capacitor.Plugins, 'Camera');
+            if (!desc || !desc.get || desc.get() !== gcCameraBridge) {
+              Object.defineProperty(window.Capacitor.Plugins, 'Camera', {
+                configurable: true,
+                enumerable: true,
+                get: function () { return gcCameraBridge; }
               });
             }
-          };
+          } catch (e) {}
+          try {
+            if (typeof window.Capacitor.registerPlugin === 'function' && !window.Capacitor._gcRegPatched) {
+              const origReg = window.Capacitor.registerPlugin.bind(window.Capacitor);
+              window.Capacitor.registerPlugin = function (name, impl) {
+                if (name === 'Camera') return gcCameraBridge;
+                return origReg(name, impl);
+              };
+              window.Capacitor._gcRegPatched = true;
+            }
+          } catch (e) {}
         }
+        registrarBridgeCameraCapacitor();
+
 
         setInterval(function () {
           registrarBridgeCameraCapacitor();
