@@ -59,125 +59,10 @@
         border-radius: 50%;
         object-fit: contain;
       }
-              // Captura o <input type="file"> criado em memória pelo React para que a foto vá direto para a lista com "Sem tipo"
-        let ultimoInputReact = null;
-        const origCreateElement = document.createElement.bind(document);
-        document.createElement = function (tagName, options) {
-          const el = origCreateElement(tagName, options);
-          if (String(tagName).toLowerCase() === 'input') {
-            setTimeout(function () {
-              if (el.type === 'file' && !el.classList.contains('gc-native-picker')) {
-                ultimoInputReact = el;
-              }
-            }, 0);
-          }
-          return el;
-        };
 
-        const origInputClick = HTMLInputElement.prototype.click;
-        HTMLInputElement.prototype.click = function () {
-          if (this.type === 'file' && !this.classList.contains('gc-native-picker')) {
-            ultimoInputReact = this;
-          }
-          return origInputClick.apply(this, arguments);
-        };
-
-        function repassarFotoParaReact(file, elBotao, ehCamera) {
-          if (!file) return;
-          // Dispara o clique original do botão (sem abrir seletor nativo) para o React preparar o input em memória
-          if (elBotao && elBotao.dataset) {
-            elBotao.dataset.gcBypass = '1';
-            elBotao.click();
-            delete elBotao.dataset.gcBypass;
-          }
-
-          setTimeout(function () {
-            const inputsDOM = Array.from(document.querySelectorAll('input[type="file"]'))
-              .filter((inp) => !inp.classList.contains('gc-native-picker'));
-            const alvo = ultimoInputReact || (inputsDOM.length > 1 ? (ehCamera ? inputsDOM.at(0) : inputsDOM.at(1)) : inputsDOM.at(0));
-            if (!alvo) return;
-
-            try {
-              const dt = new DataTransfer();
-              dt.items.add(file);
-              const nativeFilesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files').set;
-              nativeFilesSetter.call(alvo, dt.files);
-              alvo.dispatchEvent(new Event('input', { bubbles: true }));
-              alvo.dispatchEvent(new Event('change', { bubbles: true }));
-              if (typeof alvo.onchange === 'function') {
-                alvo.onchange({ target: alvo, currentTarget: alvo });
-              }
-              const reactPropKey = Object.keys(alvo).find((k) => k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$'));
-              if (reactPropKey && alvo[reactPropKey] && typeof alvo[reactPropKey].onChange === 'function') {
-                alvo[reactPropKey].onChange({ target: alvo, currentTarget: alvo });
-              }
-            } catch (e) {}
-          }, 80);
-        }
-
-        function ativarBotoesCameraEGaleria() {
-          if (!document.body) return;
-          const botoes = document.querySelectorAll('button, [role="button"], label, div');
-          botoes.forEach((el) => {
-            if (el.dataset.gcCameraReady) return;
-            const txt = (el.textContent || '').trim();
-            const ehCamera = /^Camera$/i.test(txt) || /^Câmera$/i.test(txt);
-            const ehCarregar = /^Carregar$/i.test(txt);
-            if (!ehCamera && !ehCarregar) return;
-            if (el.children.length > 2) return;
-
-            el.dataset.gcCameraReady = '1';
-            el.style.position = 'relative';
-            el.style.overflow = 'hidden';
-
-            const picker = origCreateElement('input');
-            picker.type = 'file';
-            picker.accept = 'image/*';
-            picker.className = 'gc-native-picker';
-            picker.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:0.01;z-index:50;cursor:pointer;font-size:0;';
-            if (ehCamera) {
-              picker.setAttribute('capture', 'environment');
-            } else {
-              picker.setAttribute('multiple', 'multiple');
-            }
-
-            picker.addEventListener('click', function (ev) {
-              if (!el.dataset.gcBypass) ev.stopPropagation();
-            });
-
-            picker.addEventListener('change', function () {
-              if (!picker.files || picker.files.length === 0) return;
-              const arquivos = Array.from(picker.files);
-              arquivos.forEach((f, idx) => {
-                setTimeout(() => repassarFotoParaReact(f, el, ehCamera), idx * 150);
-              });
-              picker.value = '';
-            });
-
-            el.appendChild(picker);
-          });
-        }
-
-        setInterval(function () {
-          if (!document.body) return;
-          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
-          let node;
-          while ((node = walker.nextNode())) {
-            const val = node.nodeValue;
-            if (!val) continue;
-            if (val.includes('Ã') || val.trim() === 'Camera') {
-              const fixed = limparTexto(val).replace(/\bCamera\b/g, 'Câmera');
-              if (fixed !== val) node.nodeValue = fixed;
-            }
-          }
-          document.querySelectorAll('input[placeholder], textarea[placeholder]').forEach((campo) => {
-            if (campo.placeholder && campo.placeholder.includes('Ã')) {
-              campo.placeholder = limparTexto(campo.placeholder);
-            }
-          });
-          ativarBotoesCameraEGaleria();
-        }, 400);
-
+      input, textarea, select, button {
+        font-family: inherit !important;
+      }
     </style>
 
     <script>
@@ -220,16 +105,13 @@
             dispararSpinnerAcao();
           }
         }, true);
-        
-        let ultimoInputReact = null;
-        const origCreateElement = document.createElement.bind(document);
 
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
           try {
             if (/[ÃÂ]/.test(str)) {
               const dec = decodeURIComponent(escape(str));
-              if (dec && !dec.includes('')) return dec;
+              if (dec && !dec.includes('\uFFFD')) return dec;
             }
           } catch (e) {}
           return str
@@ -250,116 +132,7 @@
             .replace(/Ã\u0095/g, 'Õ').replace(/Ã\u0087/g, 'Ç');
         }
 
-        let ultimoBotaoClicado = '';
-        document.addEventListener('pointerdown', function (e) {
-          const btn = e.target.closest('button, [role="button"], label');
-          if (btn) ultimoBotaoClicado = (btn.textContent || '').trim();
-        }, true);
-
-        const origNativeInputClick = HTMLInputElement.prototype.click;
-        HTMLInputElement.prototype.click = function () {
-          if (this.type === 'file') {
-            this.setAttribute('accept', 'image/*');
-            if (/c[aâ]mera/i.test(ultimoBotaoClicado)) {
-              this.setAttribute('capture', 'environment');
-            } else {
-              this.removeAttribute('capture');
-              this.setAttribute('multiple', 'multiple');
-            }
-          }
-          return origNativeInputClick.apply(this, arguments);
-        };
-
-        const gcCameraBridge = {
-          getPhoto: function (opts) {
-            return new Promise(function (resolve, reject) {
-              const inp = origCreateElement('input');
-              inp.type = 'file';
-              inp.accept = 'image/*';
-              const isGaleria = opts && (opts.source === 'PHOTOS' || opts.source === 'PROMPT');
-              if (!isGaleria) {
-                inp.setAttribute('capture', 'environment');
-              }
-              inp.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
-              document.body.appendChild(inp);
-
-              inp.onchange = function () {
-                const file = inp.files && inp.files.item(0);
-                inp.remove();
-                if (!file) return reject(new Error('User cancelled photos app'));
-                const reader = new FileReader();
-                reader.onload = function () {
-                  const dataUrl = String(reader.result || '');
-                  const base64 = dataUrl.split(',')[1] || '';
-                  resolve({
-                    base64String: base64,
-                    dataUrl: dataUrl,
-                    webPath: dataUrl,
-                    path: dataUrl,
-                    format: (file.type && file.type.split('/')[1]) || 'jpeg',
-                    saved: false
-                  });
-                };
-                reader.onerror = function () { reject(new Error('Erro ao ler imagem')); };
-                reader.readAsDataURL(file);
-              };
-
-              origNativeInputClick.call(inp);
-            });
-          },
-          pickImages: function () {
-            return new Promise(function (resolve, reject) {
-              const inp = origCreateElement('input');
-              inp.type = 'file';
-              inp.accept = 'image/*';
-              inp.setAttribute('multiple', 'multiple');
-              inp.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
-              document.body.appendChild(inp);
-
-              inp.onchange = function () {
-                const files = Array.from(inp.files || []);
-                inp.remove();
-                if (files.length === 0) return reject(new Error('User cancelled photos app'));
-                Promise.all(files.map(function (file) {
-                  return new Promise(function (res) {
-                    const reader = new FileReader();
-                    reader.onload = function () {
-                      const dataUrl = String(reader.result || '');
-                      res({ webPath: dataUrl, path: dataUrl, format: 'jpeg' });
-                    };
-                    reader.readAsDataURL(file);
-                  });
-                })).then(function (photos) {
-                  resolve({ photos: photos });
-                });
-              };
-
-              origNativeInputClick.call(inp);
-            });
-          }
-        };
-
-        function registrarBridgeCameraCapacitor() {
-          if (!window.Capacitor) return;
-          if (typeof window.Capacitor.nativePromise === 'function' && !window.Capacitor._gcNativePatched) {
-            const origNativePromise = window.Capacitor.nativePromise.bind(window.Capacitor);
-            window.Capacitor.nativePromise = function (pluginName, methodName, options) {
-              if (pluginName === 'Camera') {
-                if (methodName === 'getPhoto') return gcCameraBridge.getPhoto(options);
-                if (methodName === 'pickImages') return gcCameraBridge.pickImages(options);
-                if (methodName === 'checkPermissions' || methodName === 'requestPermissions') {
-                  return Promise.resolve({ camera: 'granted', photos: 'granted' });
-                }
-              }
-              return origNativePromise(pluginName, methodName, options);
-            };
-            window.Capacitor._gcNativePatched = true;
-          }
-        }
-        registrarBridgeCameraCapacitor();
-
         setInterval(function () {
-          registrarBridgeCameraCapacitor();
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
           let node;
@@ -387,7 +160,7 @@
           });
         }, 350);
 
-                const originalOpen = window.open.bind(window);
+        const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
           if (!url) return originalOpen(url, target, features);
           const str = String(url);
@@ -395,14 +168,13 @@
             const decoded = decodeURIComponent(str);
             const m = decoded.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
             if (m) {
-              const dest = m.at(1) + ',' + m.at(2);
+              const dest = m[1] + ',' + m[2];
               window.location.href = 'geo:' + dest + '?q=' + dest;
               return null;
             }
           }
           return originalOpen(str, '_system');
         };
-
         function dmsParaDecimal(graus, min, seg, hemi) {
           let dec = parseFloat(graus) + parseFloat(min) / 60 + parseFloat(seg) / 3600;
           if (hemi === 'S' || hemi === 'W' || hemi === 'O') dec = -Math.abs(dec);
@@ -414,15 +186,15 @@
           const str = decodeURIComponent(texto).trim();
           const decMatch = str.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
           if (decMatch) {
-            const lat = parseFloat(decMatch.at(1));
-            const lng = parseFloat(decMatch.at(2));
+            const lat = parseFloat(decMatch[1]);
+            const lng = parseFloat(decMatch[2]);
             if (!isNaN(lat) && !isNaN(lng) && !(lat === 0 && lng === 0)) return { lat, lng };
           }
           const dmsRegex = /(\d{1,3})°(\d{1,2})'(\d{1,2}(?:\.\d+)?)"?\s*([NSns])\s*[,\s]*(\d{1,3})°(\d{1,2})'(\d{1,2}(?:\.\d+)?)"?\s*([WEOweo])/i;
           const dmsMatch = str.match(dmsRegex);
           if (dmsMatch) {
-            const lat = dmsParaDecimal(dmsMatch.at(1), dmsMatch.at(2), dmsMatch.at(3), dmsMatch.at(4).toUpperCase());
-            const lng = dmsParaDecimal(dmsMatch.at(5), dmsMatch.at(6), dmsMatch.at(7), dmsMatch.at(8).toUpperCase());
+            const lat = dmsParaDecimal(dmsMatch[1], dmsMatch[2], dmsMatch[3], dmsMatch[4].toUpperCase());
+            const lng = dmsParaDecimal(dmsMatch[5], dmsMatch[6], dmsMatch[7], dmsMatch[8].toUpperCase());
             if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
           }
           return null;
@@ -460,7 +232,7 @@
               );
               if (res.ok) {
                 const data = await res.json();
-                if (Array.isArray(data) && data.length > 0) return data.at(0);
+                if (Array.isArray(data) && data.length > 0) return data[0];
               }
             } catch (e) {}
           }
@@ -535,12 +307,13 @@
             return false;
           }
         }
+
         function mostrarModalProgressoGPS(texto) {
           let modal = document.getElementById('gc-gps-progress');
           if (!modal) {
             modal = document.createElement('div');
             modal.id = 'gc-gps-progress';
-            modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;body:sans-serif;';
+            modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;';
             modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px;">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151;"></div></div>';
             document.body.appendChild(modal);
           }
@@ -581,7 +354,7 @@
             let fotoBase64 = '', fotoNome = '', fotoMime = 'image/jpeg', fotoTamanho = 0;
 
             inputFoto.addEventListener('change', function () {
-              const file = inputFoto.files && inputFoto.files.item(0);
+              const file = inputFoto.files && inputFoto.files[0];
               if (!file) return;
               fotoNome = file.name || ('fora_local_' + Date.now() + '.jpg');
               fotoMime = file.type || 'image/jpeg';
@@ -618,12 +391,13 @@
             };
           });
         }
+
         async function validarLocalizacaoNaAberturaOS(url, headers, bodyObj) {
           const baseUrlMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
-          const baseUrl = baseUrlMatch ? baseUrlMatch.at(1) : lastSupabaseUrl;
+          const baseUrl = baseUrlMatch ? baseUrlMatch[1] : lastSupabaseUrl;
           let idos = bodyObj.idos || null;
           const idosUrlMatch = url.match(/idos=eq\.(\d+)/i);
-          if (!idos && idosUrlMatch) idos = parseInt(idosUrlMatch.at(1), 10);
+          if (!idos && idosUrlMatch) idos = parseInt(idosUrlMatch[1], 10);
           const osCache = idos ? obterOSDoCache(idos) : null;
           const idcliente = bodyObj.idcliente || (osCache && osCache.idcliente);
           if (!idcliente || !baseUrl) return bodyObj;
@@ -713,6 +487,7 @@
           }
           return bodyObj;
         }
+
         function updateBanner() {
           const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
           let banner = document.getElementById('gc-offline-banner');
@@ -753,7 +528,7 @@
           if (!url.includes('supabase.co')) return originalFetch(input, init);
 
           const baseMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
-          if (baseMatch) lastSupabaseUrl = baseMatch.at(0);
+          if (baseMatch) lastSupabaseUrl = baseMatch[0];
 
           const serializableHeaders = {};
           if (init.headers) {
