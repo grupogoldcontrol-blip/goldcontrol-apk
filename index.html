@@ -223,9 +223,20 @@
 
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
+          try {
+            if (/[ÃÂ]/.test(str)) {
+              const dec = decodeURIComponent(escape(str));
+              if (dec && !dec.includes('')) return dec;
+            }
+          } catch (e) {}
           return str
             .replace(/TÃ©CNICO/g, 'TÉCNICO')
-            .replace(/TÃ@?cnico/gi, 'Técnico')
+            .replace(/tÃ©cnico/gi, 'técnico')
+            .replace(/responsÃ¡vel/gi, 'responsável')
+            .replace(/ServiÃ§o/g, 'Serviço')
+            .replace(/serviÃ§o/g, 'serviço')
+            .replace(/programaÃ§Ã£o/gi, 'programação')
+            .replace(/orientaÃ§Ãµes/gi, 'orientações')
             .replace(/Ãxrea/gi, 'Área')
             .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
             .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã /g, 'à')
@@ -233,31 +244,63 @@
             .replace(/Ã¢/g, 'â').replace(/Ãª/g, 'ê').replace(/Ã´/g, 'ô')
             .replace(/Ã\u0081/g, 'Á').replace(/Ã\u0089/g, 'É').replace(/Ã\u008d/g, 'Í')
             .replace(/Ã\u0093/g, 'Ó').replace(/Ã\u009a/g, 'Ú').replace(/Ã\u0083/g, 'Ã')
-            .replace(/Ã\u0095/g, 'Õ').replace(/Ã\u0087/g, 'Ç')
-            .replace(/ObservaÃ§Ãµes/gi, 'Observações')
-            .replace(/ObservaÃ§Ã£o/gi, 'Observação')
-            .replace(/ServiÃ§o/gi, 'Serviço')
-            .replace(/serviÃ§o/gi, 'serviço')
-            .replace(/disponÃ­veis/gi, 'disponíveis')
-            .replace(/impressÃ£o/gi, 'impressão')
-            .replace(/Ãrea/g, 'Área');
+            .replace(/Ã\u0095/g, 'Õ').replace(/Ã\u0087/g, 'Ç');
         }
 
-        // Injeta <input type="file"> transparente sobre os botões "Câmera" e "Carregar" para abrir câmera/galeria no Android APK
-        function repassarFotoParaReact(file) {
+        // Intercepta Capacitor Camera plugin caso o app o utilize nativamente
+        function registrarBridgeCameraCapacitor() {
+          if (!window.Capacitor) return;
+          window.Capacitor.Plugins = window.Capacitor.Plugins || {};
+          if (window.Capacitor.Plugins.Camera && window.Capacitor.Plugins.Camera._gcPatched) return;
+          window.Capacitor.Plugins.Camera = {
+            _gcPatched: true,
+            getPhoto: function (opts) {
+              return new Promise(function (resolve, reject) {
+                const inp = origCreateElement('input');
+                inp.type = 'file';
+                inp.accept = 'image/*';
+                if (!opts || opts.source !== 'PHOTOS') inp.setAttribute('capture', 'environment');
+                inp.onchange = function () {
+                  const file = inp.files && inp.files.item(0);
+                  if (!file) return reject(new Error('Cancelado'));
+                  const reader = new FileReader();
+                  reader.onload = function () {
+                    const dataUrl = String(reader.result || '');
+                    const base64 = dataUrl.split(',')[1] || '';
+                    resolve({ base64String: base64, dataUrl: dataUrl, format: 'jpeg', saved: false });
+                  };
+                  reader.readAsDataURL(file);
+                };
+                inp.click();
+              });
+            }
+          };
+        }
+
+        function repassarFotoParaReact(file, elBotao, ehCamera) {
           if (!file) return;
-          const inputsReact = Array.from(document.querySelectorAll('input[type="file"]'))
+          const inputsDOM = Array.from(document.querySelectorAll('input[type="file"]'))
             .filter((inp) => !inp.classList.contains('gc-native-picker'));
-          if (inputsReact.length === 0) return;
-          try {
-            const dt = new DataTransfer();
-            dt.items.add(file);
-            inputsReact.forEach((inp) => {
-              inp.files = dt.files;
-              inp.dispatchEvent(new Event('input', { bubbles: true }));
-              inp.dispatchEvent(new Event('change', { bubbles: true }));
-            });
-          } catch (e) {}
+
+          const alvos = inputsDOM.length > 1
+            ? [ehCamera ? inputsDOM.at(0) : inputsDOM.at(1)]
+            : (inputsDOM.length === 1 ? [inputsDOM.at(0)] : (ultimoInputReact ? [ultimoInputReact] : []));
+
+          alvos.forEach(function (alvo) {
+            if (!alvo) return;
+            try {
+              const dt = new DataTransfer();
+              dt.items.add(file);
+              const nativeFilesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files').set;
+              nativeFilesSetter.call(alvo, dt.files);
+              alvo.dispatchEvent(new Event('input', { bubbles: true }));
+              alvo.dispatchEvent(new Event('change', { bubbles: true }));
+              const reactPropKey = Object.keys(alvo).find((k) => k.startsWith('__reactProps$') || k.startsWith('__reactEventHandlers$'));
+              if (reactPropKey && alvo[reactPropKey] && typeof alvo[reactPropKey].onChange === 'function') {
+                alvo[reactPropKey].onChange({ target: alvo, currentTarget: alvo });
+              }
+            } catch (e) {}
+          });
         }
 
         function ativarBotoesCameraEGaleria() {
@@ -275,51 +318,56 @@
             el.style.position = 'relative';
             el.style.overflow = 'hidden';
 
-            const picker = document.createElement('input');
+            const picker = origCreateElement('input');
             picker.type = 'file';
             picker.accept = 'image/*';
             picker.className = 'gc-native-picker';
             picker.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:0.01;z-index:50;cursor:pointer;font-size:0;';
-            if (ehCamera) {
-              picker.setAttribute('capture', 'environment');
-            } else {
-              picker.setAttribute('multiple', 'multiple');
-            }
+            if (ehCamera) picker.setAttribute('capture', 'environment');
+            else picker.setAttribute('multiple', 'multiple');
 
-            picker.addEventListener('click', function (ev) {
-              ev.stopPropagation();
-            });
-
+            picker.addEventListener('click', function (ev) { ev.stopPropagation(); });
             picker.addEventListener('change', function () {
               if (!picker.files || picker.files.length === 0) return;
-              for (let i = 0; i < picker.files.length; i++) {
-                repassarFotoParaReact(picker.files.item(i));
-              }
+              Array.from(picker.files).forEach((f, idx) => {
+                setTimeout(() => repassarFotoParaReact(f, el, ehCamera), idx * 150);
+              });
               picker.value = '';
             });
-
             el.appendChild(picker);
           });
         }
 
-               setInterval(function () {
+        setInterval(function () {
+          registrarBridgeCameraCapacitor();
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
           let node;
           while ((node = walker.nextNode())) {
-            let val = node.nodeValue;
+            const val = node.nodeValue;
             if (!val) continue;
-            if (val.includes('Ã') || val.trim() === 'Camera') {
+            if (/[ÃÂ]/.test(val) || val.trim() === 'Camera') {
               const fixed = limparTexto(val).replace(/\bCamera\b/g, 'Câmera');
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
+          document.querySelectorAll('input, textarea').forEach((campo) => {
+            if (campo.placeholder && /[ÃÂ]/.test(campo.placeholder)) {
+              campo.placeholder = limparTexto(campo.placeholder);
+            }
+            if (campo.value && /[ÃÂ]/.test(campo.value) && document.activeElement !== campo) {
+              const fixedVal = limparTexto(campo.value);
+              if (fixedVal !== campo.value) {
+                const proto = campo.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+                setter.call(campo, fixedVal);
+                campo.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            }
+          });
           ativarBotoesCameraEGaleria();
-        }, 400);
-
-
-
-        const originalOpen = window.open.bind(window);
+        }, 350);
+                const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
           if (!url) return originalOpen(url, target, features);
           const str = String(url);
@@ -334,6 +382,7 @@
           }
           return originalOpen(str, '_system');
         };
+
         function dmsParaDecimal(graus, min, seg, hemi) {
           let dec = parseFloat(graus) + parseFloat(min) / 60 + parseFloat(seg) / 3600;
           if (hemi === 'S' || hemi === 'W' || hemi === 'O') dec = -Math.abs(dec);
