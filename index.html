@@ -159,6 +159,52 @@
             }
           });
         }, 350);
+        // Quando o técnico toca no botão "Rota" em uma OS que ainda está sem localização (vermelho), registra o ponto exato atual
+        document.addEventListener('click', async function (e) {
+          const btnRota = e.target.closest('button, a, [role="button"]');
+          if (!btnRota) return;
+          const txtRota = (btnRota.textContent || '').trim();
+          const ariaRota = (btnRota.getAttribute('aria-label') || '').trim();
+          if (!/\brota\b/i.test(txtRota + ' ' + ariaRota)) return;
+
+          const card = btnRota.closest('[class*="card"], [class*="os"], li, tr, div');
+          const textoCard = card ? (card.textContent || '') : (document.body.textContent || '');
+          const matchOs = textoCard.match(/(?:OS|O\.S\.|N[º°o]\.?)\s*#?\s*(\d+)/i);
+          if (!matchOs) return;
+
+          const idos = parseInt(matchOs[1], 10);
+          const osCache = obterOSDoCache(idos);
+          const idcliente = osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente));
+          if (!idcliente) return;
+
+          const cliente = await obterCliente(idcliente, lastSupabaseUrl, lastSupabaseHeaders);
+          const rotaBruta = cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '';
+          const coordSalva = rotaBruta ? parseCoordenadas(rotaBruta) : null;
+
+          // Só captura e salva se o campo estiver vazio (nunca sobrescreve se já tiver localização)
+          if (!coordSalva) {
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+              mostrarModalProgressoGPS('Registrando localização exata do técnico...');
+              const gps = await lerGPSUnico();
+              const coordPura = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
+              atualizarCacheCliente(idcliente, coordPura);
+              await enviarOuEnfileirar(
+                `${lastSupabaseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`,
+                'PATCH',
+                lastSupabaseHeaders,
+                { rota_mapa: coordPura },
+                true
+              );
+              fecharModalProgressoGPS();
+              alert(`Localização registrada com sucesso: ${coordPura}`);
+            } catch (err) {
+              fecharModalProgressoGPS();
+              alert('Não foi possível obter o GPS. Verifique se a localização do aparelho está ativada.');
+            }
+          }
+        }, true);
 
         const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
