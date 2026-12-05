@@ -159,22 +159,41 @@
             }
           });
         }, 350);
-        // Captura localização exata do técnico ao tocar em "Rota" quando o cliente ainda não tem coordenadas
-        document.addEventListener('click', async function (e) {
-          const btnRota = e.target.closest('button, a, [role="button"]');
-          if (!btnRota) return;
-          const txtRota = (btnRota.textContent || '').trim();
-          const ariaRota = (btnRota.getAttribute('aria-label') || '').trim();
-          if (!/\brota\b/i.test(txtRota + ' ' + ariaRota)) return;
+        function normalizarSemAcento(txt) {
+          return String(txt || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+        }
 
-          // Tenta achar o card da OS ou a tela inteira se a OS já estiver aberta
-          const container = btnRota.closest('[class*="card"], [class*="border"], [class*="shadow"], li, tr') || document.body;
-          const textoBloco = (container.textContent || '').toUpperCase();
+        // Habilita botões "Rota" que o React deixou disabled por estarem sem coordenadas
+        setInterval(function () {
+          if (!document.body) return;
+          document.querySelectorAll('button[disabled], [aria-disabled="true"]').forEach(function (btn) {
+            const txt = normalizarSemAcento(btn.textContent + ' ' + (btn.getAttribute('aria-label') || ''));
+            if (/\bROTA\b/.test(txt)) {
+              btn.removeAttribute('disabled');
+              btn.setAttribute('aria-disabled', 'false');
+              btn.style.pointerEvents = 'auto';
+              btn.style.cursor = 'pointer';
+            }
+          });
+        }, 400);
+
+        let gcRegistrandoRota = false;
+
+        async function capturarERegistrarRotaVazia(elementoOrigem) {
+          if (gcRegistrandoRota) return;
+          const container = (elementoOrigem && elementoOrigem.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr')) || document.body;
+          const textoBloco = normalizarSemAcento(container.textContent);
+          const textoTelaInteira = normalizarSemAcento(document.body.textContent);
 
           let idcliente = null;
 
-          // 1. Tenta localizar pelo número da OS no cache
-          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°o]\.?|#)\s*(\d+)/i) || textoBloco.match(/\b(\d{1,6})\b/);
+          // 1. Procura pelo número da OS no cache local
+          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/) || textoTelaInteira.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
           if (matchOs) {
             const osCache = obterOSDoCache(parseInt(matchOs[1], 10));
             if (osCache) {
@@ -182,7 +201,7 @@
             }
           }
 
-          // 2. Se não achou pelo número da OS, procura o nome do cliente no cache local que apareça no texto do card/tela
+          // 2. Procura pelo nome do cliente no cache local (ignorando acentos e cedilhas)
           if (!idcliente) {
             for (let i = 0; i < localStorage.length; i++) {
               const k = localStorage.key(i);
@@ -190,7 +209,10 @@
                 try {
                   const lista = JSON.parse(localStorage.getItem(k) || '[]');
                   if (Array.isArray(lista)) {
-                    const achado = lista.find((c) => c.nome && c.nome.trim().length > 3 && textoBloco.includes(c.nome.trim().toUpperCase()));
+                    const achado = lista.find((c) => {
+                      const nomeNorm = normalizarSemAcento(c.nome);
+                      return nomeNorm.length > 3 && (textoBloco.includes(nomeNorm) || textoTelaInteira.includes(nomeNorm));
+                    });
                     if (achado) {
                       idcliente = achado.idcliente;
                       break;
@@ -209,8 +231,7 @@
 
           // Só captura se o campo rota_mapa estiver vazio (nunca sobrescreve coordenada existente)
           if (!coordSalva) {
-            e.preventDefault();
-            e.stopPropagation();
+            gcRegistrandoRota = true;
             try {
               mostrarModalProgressoGPS('Registrando localização exata do técnico...');
               const gps = await lerGPSUnico();
@@ -228,8 +249,19 @@
             } catch (err) {
               fecharModalProgressoGPS();
               alert('Não foi possível obter o GPS. Verifique se a localização do aparelho está ativada.');
+            } finally {
+              gcRegistrandoRota = false;
             }
           }
+        }
+
+        // Intercepta toque imediato (pointerdown) antes mesmo do bloqueio de botão disabled
+        document.addEventListener('pointerdown', function (e) {
+          const btnRota = e.target.closest('button, a, [role="button"]');
+          if (!btnRota) return;
+          const txtRota = normalizarSemAcento(btnRota.textContent + ' ' + (btnRota.getAttribute('aria-label') || ''));
+          if (!/\bROTA\b/.test(txtRota)) return;
+          capturarERegistrarRotaVazia(btnRota);
         }, true);
 
         const originalOpen = window.open.bind(window);
