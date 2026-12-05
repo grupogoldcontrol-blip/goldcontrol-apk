@@ -159,7 +159,7 @@
             }
           });
         }, 350);
-        // Quando o técnico toca no botão "Rota" em uma OS que ainda está sem localização (vermelho), registra o ponto exato atual
+        // Captura localização exata do técnico ao tocar em "Rota" quando o cliente ainda não tem coordenadas
         document.addEventListener('click', async function (e) {
           const btnRota = e.target.closest('button, a, [role="button"]');
           if (!btnRota) return;
@@ -167,21 +167,47 @@
           const ariaRota = (btnRota.getAttribute('aria-label') || '').trim();
           if (!/\brota\b/i.test(txtRota + ' ' + ariaRota)) return;
 
-          const card = btnRota.closest('[class*="card"], [class*="os"], li, tr, div');
-          const textoCard = card ? (card.textContent || '') : (document.body.textContent || '');
-          const matchOs = textoCard.match(/(?:OS|O\.S\.|N[º°o]\.?)\s*#?\s*(\d+)/i);
-          if (!matchOs) return;
+          // Tenta achar o card da OS ou a tela inteira se a OS já estiver aberta
+          const container = btnRota.closest('[class*="card"], [class*="border"], [class*="shadow"], li, tr') || document.body;
+          const textoBloco = (container.textContent || '').toUpperCase();
 
-          const idos = parseInt(matchOs[1], 10);
-          const osCache = obterOSDoCache(idos);
-          const idcliente = osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente));
+          let idcliente = null;
+
+          // 1. Tenta localizar pelo número da OS no cache
+          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°o]\.?|#)\s*(\d+)/i) || textoBloco.match(/\b(\d{1,6})\b/);
+          if (matchOs) {
+            const osCache = obterOSDoCache(parseInt(matchOs[1], 10));
+            if (osCache) {
+              idcliente = osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente);
+            }
+          }
+
+          // 2. Se não achou pelo número da OS, procura o nome do cliente no cache local que apareça no texto do card/tela
+          if (!idcliente) {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
+                try {
+                  const lista = JSON.parse(localStorage.getItem(k) || '[]');
+                  if (Array.isArray(lista)) {
+                    const achado = lista.find((c) => c.nome && c.nome.trim().length > 3 && textoBloco.includes(c.nome.trim().toUpperCase()));
+                    if (achado) {
+                      idcliente = achado.idcliente;
+                      break;
+                    }
+                  }
+                } catch (err) {}
+              }
+            }
+          }
+
           if (!idcliente) return;
 
           const cliente = await obterCliente(idcliente, lastSupabaseUrl, lastSupabaseHeaders);
           const rotaBruta = cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '';
           const coordSalva = rotaBruta ? parseCoordenadas(rotaBruta) : null;
 
-          // Só captura e salva se o campo estiver vazio (nunca sobrescreve se já tiver localização)
+          // Só captura se o campo rota_mapa estiver vazio (nunca sobrescreve coordenada existente)
           if (!coordSalva) {
             e.preventDefault();
             e.stopPropagation();
