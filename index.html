@@ -260,22 +260,43 @@
           }
         }
 
-        // Intercepta toque em botões de Rota/Mapa OU em qualquer ícone vermelho (sem localização)
+          function ehElementoVermelhoOuRota(el) {
+          let atual = el;
+          for (let nivel = 0; nivel < 5 && atual && atual !== document.body; nivel++) {
+            const info = normalizarSemAcento(
+              (atual.textContent || '') + ' ' +
+              (atual.getAttribute && atual.getAttribute('aria-label') || '') + ' ' +
+              (atual.getAttribute && atual.getAttribute('title') || '') + ' ' +
+              (typeof atual.className === 'string' ? atual.className : '') + ' ' +
+              (atual.getAttribute && atual.getAttribute('style') || '')
+            );
+
+            if (/\b(ROTA|MAPA|GPS)\b/.test(info)) return atual;
+
+            const temSvg = atual.tagName === 'svg' || (atual.querySelector && atual.querySelector('svg'));
+            if (temSvg) {
+              if (/EF4444|DC2626|B91C1C|F43F5E|E11D48|RED|ROSE/i.test(info)) return atual;
+              try {
+                const st = window.getComputedStyle(atual);
+                const cores = (st.backgroundColor || '') + ' ' + (st.color || '') + ' ' + (st.borderColor || '');
+                const rgbMatch = cores.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+                if (rgbMatch && parseInt(rgbMatch[1], 10) > 180 && parseInt(rgbMatch[2], 10) < 90 && parseInt(rgbMatch[3], 10) < 90) {
+                  return atual;
+                }
+              } catch (e) {}
+            }
+            atual = atual.parentElement;
+          }
+          return null;
+        }
+
+        // Intercepta toque em qualquer botão, div ou ícone SVG vermelho de rota
         document.addEventListener('pointerdown', function (e) {
-          const btnRota = e.target.closest('button, a, [role="button"]');
-          if (!btnRota) return;
-          const textoEAtributos = normalizarSemAcento(
-            (btnRota.textContent || '') + ' ' +
-            (btnRota.getAttribute('aria-label') || '') + ' ' +
-            (btnRota.getAttribute('title') || '') + ' ' +
-            (btnRota.className || '') + ' ' +
-            (btnRota.getAttribute('style') || '')
-          );
-          const ehBotaoRotaOuVermelho = /\b(ROTA|MAPA|GPS|LOCAL|LOCATION)\b/.test(textoEAtributos) ||
-            (/EF4444|DC2626|B91C1C|RED|ROSE/i.test(textoEAtributos) && btnRota.querySelector('svg'));
-          if (!ehBotaoRotaOuVermelho) return;
-          capturarERegistrarRotaVazia(btnRota);
+          const alvoRota = ehElementoVermelhoOuRota(e.target);
+          if (!alvoRota) return;
+          capturarERegistrarRotaVazia(alvoRota);
         }, true);
+
 
         const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
