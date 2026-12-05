@@ -290,29 +290,100 @@
           return null;
         }
 
-        // Intercepta toque em qualquer botão, div ou ícone SVG vermelho de rota
-        document.addEventListener('pointerdown', function (e) {
-          const alvoRota = ehElementoVermelhoOuRota(e.target);
-          if (!alvoRota) return;
-          capturarERegistrarRotaVazia(alvoRota);
-        }, true);
+          const originalOpen = window.open.bind(window);
 
+        function abrirMapaNoSistema(dest) {
+          const dominio = ['https://', 'https://google.com', '/maps/dir/?api=1&destination='].join('');
+          originalOpen(dominio + encodeURIComponent(dest), '_system');
+        }
 
-        const originalOpen = window.open.bind(window);
         window.open = function (url, target, features) {
           if (!url) return originalOpen(url, target, features);
           const str = String(url);
           if (/google\.com\/maps|maps\.google|goo\.gl\/maps/i.test(str)) {
-            const decoded = decodeURIComponent(str);
-            const m = decoded.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
-            if (m) {
-              const dest = m[1] + ',' + m[2];
-              window.location.href = 'geo:' + dest + '?q=' + dest;
+            const coord = parseCoordenadas(str);
+            if (coord) {
+              abrirMapaNoSistema(`${coord.lat},${coord.lng}`);
               return null;
             }
           }
           return originalOpen(str, '_system');
         };
+
+        function localizarIdClienteNaTela(elementoOrigem) {
+          const container = (elementoOrigem && elementoOrigem.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr')) || document.body;
+          const textoBloco = normalizarSemAcento(container.textContent);
+          const textoTelaInteira = normalizarSemAcento(document.body.textContent);
+
+          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/) || textoTelaInteira.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
+          if (matchOs) {
+            const osCache = obterOSDoCache(parseInt(matchOs[1], 10));
+            if (osCache) {
+              const id = osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente);
+              if (id) return id;
+            }
+          }
+
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
+              try {
+                const lista = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(lista)) {
+                  const achado = lista.find((c) => {
+                    const nomeNorm = normalizarSemAcento(c.nome);
+                    return nomeNorm.length > 3 && (textoBloco.includes(nomeNorm) || textoTelaInteira.includes(nomeNorm));
+                  });
+                  if (achado) return achado.idcliente;
+                }
+              } catch (err) {}
+            }
+          }
+          return null;
+        }
+
+        // 1. Dispara automaticamente ao abrir uma OS se rota_mapa estiver vazio no SGAE/Supabase
+        let ultimaOsVerificadaGps = null;
+        setInterval(async function () {
+          if (!document.body || gcRegistrandoRota) return;
+          const textoTela = normalizarSemAcento(document.body.textContent);
+          if (!/\b(CAMERA|CARREGAR|FINALIZAR|DETALHES DA OS)\b/.test(textoTela)) {
+            ultimaOsVerificadaGps = null;
+            return;
+          }
+          const matchOs = textoTela.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
+          if (!matchOs || ultimaOsVerificadaGps === matchOs[1]) return;
+
+          ultimaOsVerificadaGps = matchOs[1];
+          const idcliente = localizarIdClienteNaTela(document.body);
+          if (idcliente) {
+            await capturarERegistrarRotaVazia(document.body);
+          }
+        }, 1200);
+
+        // 2. Intercepta clique no botão/ícone de Rota: abre o mapa se já existe, ou captura se estiver vazio
+        document.addEventListener('click', async function (e) {
+          const alvoRota = ehElementoVermelhoOuRota(e.target);
+          if (!alvoRota) return;
+
+          e.preventDefault();
+          e.stopPropagation();
+
+          const idcliente = localizarIdClienteNaTela(alvoRota);
+          if (idcliente) {
+            const cliente = await obterCliente(idcliente, lastSupabaseUrl, lastSupabaseHeaders);
+            const rotaBruta = cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '';
+            const coordSalva = rotaBruta ? parseCoordenadas(rotaBruta) : null;
+
+            if (coordSalva) {
+              abrirMapaNoSistema(`${coordSalva.lat},${coordSalva.lng}`);
+              return;
+            }
+          }
+
+          await capturarERegistrarRotaVazia(alvoRota);
+        }, true);
+
         function dmsParaDecimal(graus, min, seg, hemi) {
           let dec = parseFloat(graus) + parseFloat(min) / 60 + parseFloat(seg) / 3600;
           if (hemi === 'S' || hemi === 'W' || hemi === 'O') dec = -Math.abs(dec);
