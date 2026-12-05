@@ -168,12 +168,17 @@
             .toUpperCase();
         }
 
-        // Habilita botões "Rota" que o React deixou disabled por estarem sem coordenadas
+        // Destrava botões de rota/mapa que o React deixou disabled
         setInterval(function () {
           if (!document.body) return;
           document.querySelectorAll('button[disabled], [aria-disabled="true"]').forEach(function (btn) {
-            const txt = normalizarSemAcento(btn.textContent + ' ' + (btn.getAttribute('aria-label') || ''));
-            if (/\bROTA\b/.test(txt)) {
+            const info = normalizarSemAcento(
+              (btn.textContent || '') + ' ' +
+              (btn.getAttribute('aria-label') || '') + ' ' +
+              (btn.getAttribute('title') || '') + ' ' +
+              (btn.className || '')
+            );
+            if (/ROTA|MAPA|GPS|LOCAL|PIN|LOCATION|EF4444|DC2626|RED|ROSE/i.test(info) || btn.querySelector('svg')) {
               btn.removeAttribute('disabled');
               btn.setAttribute('aria-disabled', 'false');
               btn.style.pointerEvents = 'auto';
@@ -255,12 +260,20 @@
           }
         }
 
-        // Intercepta toque imediato (pointerdown) antes mesmo do bloqueio de botão disabled
+        // Intercepta toque em botões de Rota/Mapa OU em qualquer ícone vermelho (sem localização)
         document.addEventListener('pointerdown', function (e) {
           const btnRota = e.target.closest('button, a, [role="button"]');
           if (!btnRota) return;
-          const txtRota = normalizarSemAcento(btnRota.textContent + ' ' + (btnRota.getAttribute('aria-label') || ''));
-          if (!/\bROTA\b/.test(txtRota)) return;
+          const textoEAtributos = normalizarSemAcento(
+            (btnRota.textContent || '') + ' ' +
+            (btnRota.getAttribute('aria-label') || '') + ' ' +
+            (btnRota.getAttribute('title') || '') + ' ' +
+            (btnRota.className || '') + ' ' +
+            (btnRota.getAttribute('style') || '')
+          );
+          const ehBotaoRotaOuVermelho = /\b(ROTA|MAPA|GPS|LOCAL|LOCATION)\b/.test(textoEAtributos) ||
+            (/EF4444|DC2626|B91C1C|RED|ROSE/i.test(textoEAtributos) && btnRota.querySelector('svg'));
+          if (!ehBotaoRotaOuVermelho) return;
           capturarERegistrarRotaVazia(btnRota);
         }, true);
 
