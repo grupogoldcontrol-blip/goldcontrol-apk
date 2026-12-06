@@ -88,24 +88,6 @@
           box.style.display = ativo ? 'flex' : 'none';
         }
 
-        function dispararSpinnerAcao() {
-          mostrarLogoSincronizandoCentral(true);
-          clearTimeout(timerSpinner);
-          timerSpinner = setTimeout(function () {
-            mostrarLogoSincronizandoCentral(false);
-          }, 1800);
-        }
-
-        document.addEventListener('click', function (e) {
-          const btn = e.target.closest('button, [role="button"]');
-          if (!btn) return;
-          const txt = (btn.textContent || '').trim();
-          const aria = (btn.getAttribute('aria-label') || '').trim();
-          if (/sincronizar|atualizar|salvar|finalizar|confirmar/i.test(txt + ' ' + aria)) {
-            dispararSpinnerAcao();
-          }
-        }, true);
-
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
           try {
@@ -189,76 +171,186 @@
 
         let gcRegistrandoRota = false;
 
-        async function capturarERegistrarRotaVazia(elementoOrigem) {
-          if (gcRegistrandoRota) return;
-          const container = (elementoOrigem && elementoOrigem.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr')) || document.body;
-          const textoBloco = normalizarSemAcento(container.textContent);
-          const textoTelaInteira = normalizarSemAcento(document.body.textContent);
+     async function salvarCoordenadaGPSSeVazia(idcliente, baseUrl, headers) {
+  if (!idcliente) {
+    throw new Error('Não foi possível identificar o cliente desta OS.');
+  }
 
-          let idcliente = null;
+  if (!baseUrl) {
+    throw new Error('Endereço do Supabase indisponível.');
+  }
 
-          // 1. Procura pelo número da OS no cache local
-          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/) || textoTelaInteira.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
-          if (matchOs) {
-            const osCache = obterOSDoCache(parseInt(matchOs[1], 10));
-            if (osCache) {
-              idcliente = osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente);
-            }
-          }
+  const reqHeaders = Object.assign({}, lastSupabaseHeaders, headers || {});
+  const consultaUrl =
+    `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}` +
+    '&select=idcliente,nome,rota_mapa';
 
-          // 2. Procura pelo nome do cliente no cache local (ignorando acentos e cedilhas)
-          if (!idcliente) {
-            for (let i = 0; i < localStorage.length; i++) {
-              const k = localStorage.key(i);
-              if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
-                try {
-                  const lista = JSON.parse(localStorage.getItem(k) || '[]');
-                  if (Array.isArray(lista)) {
-                    const achado = lista.find((c) => {
-                      const nomeNorm = normalizarSemAcento(c.nome);
-                      return nomeNorm.length > 3 && (textoBloco.includes(nomeNorm) || textoTelaInteira.includes(nomeNorm));
-                    });
-                    if (achado) {
-                      idcliente = achado.idcliente;
-                      break;
-                    }
-                  }
-                } catch (err) {}
-              }
-            }
-          }
+  // Verifica no servidor para não usar como verdade um cache desatualizado.
+  if (navigator.onLine) {
+    const consulta = await originalFetch(consultaUrl, {
+      method: 'GET',
+      headers: reqHeaders
+    });
 
-          if (!idcliente) return;
+    if (!consulta.ok) {
+      const detalhe = await consulta.text().catch(() => '');
+      throw new Error(
+        `Não foi possível consultar o cliente no Supabase (${consulta.status}). ${detalhe}`
+      );
+    }
 
-          const cliente = await obterCliente(idcliente, lastSupabaseUrl, lastSupabaseHeaders);
-          const rotaBruta = cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '';
-          const coordSalva = rotaBruta ? parseCoordenadas(rotaBruta) : null;
+    const clientes = await consulta.json();
 
-          // Só captura se o campo rota_mapa estiver vazio (nunca sobrescreve coordenada existente)
-          if (!coordSalva) {
-            gcRegistrandoRota = true;
-            try {
-              mostrarModalProgressoGPS('Registrando localização exata do técnico...');
-              const gps = await lerGPSUnico();
-              const coordPura = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
-              atualizarCacheCliente(idcliente, coordPura);
-              await enviarOuEnfileirar(
-                `${lastSupabaseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`,
-                'PATCH',
-                lastSupabaseHeaders,
-                { rota_mapa: coordPura },
-                true
-              );
-              fecharModalProgressoGPS();
-              alert(`Localização registrada com sucesso: ${coordPura}`);
-            } catch (err) {
-              fecharModalProgressoGPS();
-              alert('Não foi possível obter o GPS. Verifique se a localização do aparelho está ativada.');
-            } finally {
-              gcRegistrandoRota = false;
-            }
-          }
-        }
+    if (!Array.isArray(clientes) || clientes.length === 0) {
+      throw new Error(`Cliente ${idcliente} não encontrado no Supabase.`);
+    }
+
+    const rotaExistente = clientes[0].rota_mapa;
+
+    // Preserva qualquer conteúdo já cadastrado, mesmo se o formato não for reconhecido.
+    if (rotaExistente != null && String(rotaExistente).trim() !== '') {
+      return { status: 'ja-cadastrada', coordenada: String(rotaExistente).trim() };
+    }
+  }
+
+  mostrarModalProgressoGPS('Obtendo localização GPS...');
+  let gps;
+
+  try {
+    gps = await lerGPSUnico();
+  } catch (erro) {
+    throw new Error(
+      erro && erro.message
+        ? `Não foi possível obter o GPS: ${erro.message}`
+        : 'Não foi possível obter o GPS. Verifique a permissão de localização do aparelho.'
+    );
+  } finally {
+    fecharModalProgressoGPS();
+  }
+
+  const coordenada = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
+  const patchUrl = new URL(`${baseUrl}/rest/v1/tbcliente`);
+
+  patchUrl.searchParams.set('idcliente', `eq.${idcliente}`);
+
+  // Só atualiza quando rota_mapa continua vazia no instante da gravação.
+  patchUrl.searchParams.set('or', '(rota_mapa.is.null,rota_mapa.eq.)');
+
+  const patchHeaders = Object.assign({}, reqHeaders, {
+    'Content-Type': 'application/json',
+    'Prefer': 'return=representation'
+  });
+
+  const body = JSON.stringify({ rota_mapa: coordenada });
+
+  if (!navigator.onLine) {
+    const fila = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+
+    fila.push({
+      url: patchUrl.toString(),
+      init: { method: 'PATCH', headers: patchHeaders, body },
+      timestamp: Date.now()
+    });
+
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(fila));
+    updateBanner();
+
+    return { status: 'pendente', coordenada };
+  }
+
+  const gravacao = await originalFetch(patchUrl.toString(), {
+    method: 'PATCH',
+    headers: patchHeaders,
+    body
+  });
+
+  if (!gravacao.ok) {
+    const detalhe = await gravacao.text().catch(() => '');
+    throw new Error(
+      `O Supabase recusou a gravação (${gravacao.status}). ${detalhe}`
+    );
+  }
+
+  const respostaTexto = await gravacao.text();
+  let linhasAtualizadas = [];
+
+  if (respostaTexto) {
+    try {
+      linhasAtualizadas = JSON.parse(respostaTexto);
+    } catch (erro) {}
+  }
+
+  if (Array.isArray(linhasAtualizadas) && linhasAtualizadas.length > 0) {
+    atualizarCacheCliente(idcliente, coordenada);
+    return { status: 'gravada', coordenada };
+  }
+
+  // Se não houve linha retornada, verifica se já existia ou se o ID não corresponde.
+  const verificacao = await originalFetch(consultaUrl, {
+    method: 'GET',
+    headers: reqHeaders
+  });
+
+  if (verificacao.ok) {
+    const clientesVerificados = await verificacao.json();
+    const rotaServidor =
+      Array.isArray(clientesVerificados) && clientesVerificados[0]
+        ? clientesVerificados[0].rota_mapa
+        : null;
+
+    if (rotaServidor != null && String(rotaServidor).trim() !== '') {
+      atualizarCacheCliente(idcliente, String(rotaServidor).trim());
+      return {
+        status: 'ja-cadastrada',
+        coordenada: String(rotaServidor).trim()
+      };
+    }
+  }
+
+  throw new Error(
+    'O servidor não confirmou a gravação. Confira o ID do cliente e as permissões no Supabase.'
+  );
+}
+
+async function capturarERegistrarRotaVazia(elementoOrigem, idclienteInformado) {
+  if (gcRegistrandoRota) return;
+  gcRegistrandoRota = true;
+
+  try {
+    const idcliente =
+      idclienteInformado ||
+      localizarIdClienteNaTela(elementoOrigem || document.body);
+
+    if (!idcliente) {
+      throw new Error(
+        'Não consegui identificar o cliente desta OS. A coordenada não foi gravada.'
+      );
+    }
+
+    const resultado = await salvarCoordenadaGPSSeVazia(
+      idcliente,
+      lastSupabaseUrl,
+      lastSupabaseHeaders
+    );
+
+    if (resultado.status === 'gravada') {
+      alert(`Localização gravada no servidor: ${resultado.coordenada}`);
+    } else if (resultado.status === 'pendente') {
+      alert(
+        'GPS capturado. A gravação ficou pendente e será enviada quando houver conexão.'
+      );
+    }
+  } catch (erro) {
+    alert(
+      erro && erro.message
+        ? erro.message
+        : 'Não foi possível salvar a localização GPS.'
+    );
+  } finally {
+    fecharModalProgressoGPS();
+    gcRegistrandoRota = false;
+  }
+}
 
           function ehElementoVermelhoOuRota(el) {
           let atual = el;
@@ -357,11 +449,10 @@
           ultimaOsVerificadaGps = matchOs[1];
           const idcliente = localizarIdClienteNaTela(document.body);
           if (idcliente) {
-            await capturarERegistrarRotaVazia(document.body);
+         await capturarERegistrarRotaVazia(document.body, idcliente);
           }
         }, 1200);
-
-        // 2. Intercepta clique no botão/ícone de Rota: abre o mapa se já existe, ou captura se estiver vazio
+        // Intercepta o botão de rota: abre a coordenada cadastrada ou captura GPS se estiver vazia.
         document.addEventListener('click', async function (e) {
           const alvoRota = ehElementoVermelhoOuRota(e.target);
           if (!alvoRota) return;
@@ -370,18 +461,86 @@
           e.stopPropagation();
 
           const idcliente = localizarIdClienteNaTela(alvoRota);
-          if (idcliente) {
-            const cliente = await obterCliente(idcliente, lastSupabaseUrl, lastSupabaseHeaders);
-            const rotaBruta = cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '';
-            const coordSalva = rotaBruta ? parseCoordenadas(rotaBruta) : null;
 
-            if (coordSalva) {
-              abrirMapaNoSistema(`${coordSalva.lat},${coordSalva.lng}`);
+          if (!idcliente) {
+            alert('Não consegui identificar o cliente desta OS para verificar a rota.');
+            return;
+          }
+
+          if (navigator.onLine) {
+            try {
+              const consultaUrl =
+                `${lastSupabaseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}` +
+                '&select=idcliente,nome,rota_mapa';
+
+              const resposta = await originalFetch(consultaUrl, {
+                method: 'GET',
+                headers: Object.assign({}, lastSupabaseHeaders)
+              });
+
+              if (!resposta.ok) {
+                const detalhe = await resposta.text().catch(() => '');
+                throw new Error(
+                  `Consulta do cliente falhou (${resposta.status}). ${detalhe}`
+                );
+              }
+
+              const clientes = await resposta.json();
+
+              if (!Array.isArray(clientes) || clientes.length === 0) {
+                throw new Error(`Cliente ${idcliente} não encontrado no servidor.`);
+              }
+
+              const rota = clientes[0].rota_mapa == null
+                ? ''
+                : String(clientes[0].rota_mapa).trim();
+
+              if (rota) {
+                const coordenada = parseCoordenadas(rota);
+
+                if (coordenada) {
+                  abrirMapaNoSistema(`${coordenada.lat},${coordenada.lng}`);
+                } else {
+                  alert(
+                    'O cliente tem rota cadastrada, mas o formato não é reconhecido. Ela não foi sobrescrita.'
+                  );
+                }
+
+                return;
+              }
+
+              await capturarERegistrarRotaVazia(alvoRota, idcliente);
+              return;
+            } catch (erro) {
+              alert(
+                erro && erro.message
+                  ? erro.message
+                  : 'Não foi possível consultar a rota no servidor.'
+              );
               return;
             }
           }
 
-          await capturarERegistrarRotaVazia(alvoRota);
+          const clienteCache = await obterCliente(
+            idcliente,
+            lastSupabaseUrl,
+            lastSupabaseHeaders
+          );
+          const rotaCache = clienteCache && clienteCache.rota_mapa != null
+            ? String(clienteCache.rota_mapa).trim()
+            : '';
+          const coordenadaCache = rotaCache
+            ? parseCoordenadas(rotaCache)
+            : null;
+
+          if (coordenadaCache) {
+            abrirMapaNoSistema(
+              `${coordenadaCache.lat},${coordenadaCache.lng}`
+            );
+            return;
+          }
+
+          await capturarERegistrarRotaVazia(alvoRota, idcliente);
         }, true);
 
         function dmsParaDecimal(graus, min, seg, hemi) {
@@ -601,101 +760,179 @@
           });
         }
 
-        async function validarLocalizacaoNaAberturaOS(url, headers, bodyObj) {
-          const baseUrlMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
-          const baseUrl = baseUrlMatch ? baseUrlMatch[1] : lastSupabaseUrl;
-          let idos = bodyObj.idos || null;
-          const idosUrlMatch = url.match(/idos=eq\.(\d+)/i);
-          if (!idos && idosUrlMatch) idos = parseInt(idosUrlMatch[1], 10);
-          const osCache = idos ? obterOSDoCache(idos) : null;
-          const idcliente = bodyObj.idcliente || (osCache && osCache.idcliente);
-          if (!idcliente || !baseUrl) return bodyObj;
+async function validarLocalizacaoNaAberturaOS(url, headers, bodyObj) {
+  const baseUrlMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
+  const baseUrl = baseUrlMatch ? baseUrlMatch[1] : lastSupabaseUrl;
 
-          const cliente = await obterCliente(idcliente, baseUrl, headers);
-          const coordSalva = cliente ? parseCoordenadas(cliente.rota_mapa) : null;
+  let idos = bodyObj.idos || null;
+  const idosUrlMatch = url.match(/idos=eq\.(\d+)/i);
+  if (!idos && idosUrlMatch) {
+    idos = parseInt(idosUrlMatch[1], 10);
+  }
 
-          if (!coordSalva) {
-            try {
-              mostrarModalProgressoGPS('Primeiro acesso: capturando localização para o SGAE...');
-              const gps = await lerGPSUnico();
-              const coordPura = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
-              atualizarCacheCliente(idcliente, coordPura);
-              await enviarOuEnfileirar(
-                `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`,
-                'PATCH',
-                headers,
-                { rota_mapa: coordPura },
-                true
-              );
-              fecharModalProgressoGPS();
-            } catch (e) {
-              fecharModalProgressoGPS();
-            }
-            return bodyObj;
-          }
+  const osCache = idos ? obterOSDoCache(idos) : null;
+  const idcliente =
+    bodyObj.idcliente ||
+    (osCache && (
+      osCache.idcliente ||
+      (osCache.tbcliente && osCache.tbcliente.idcliente)
+    ));
 
-          const chaveTentativas = TENTATIVAS_PREFIX + (idos || idcliente);
-          let tentativasFeitas = parseInt(localStorage.getItem(chaveTentativas) || '0', 10) + 1;
-          localStorage.setItem(chaveTentativas, String(tentativasFeitas));
+  if (!idcliente) {
+  throw new Error('Não foi possível identificar o cliente desta OS para verificar o GPS.');
+}
 
-          let leituraAtual = null;
-          let distanciaAtual = Infinity;
+if (!baseUrl) {
+  throw new Error('Endereço do Supabase indisponível; não foi possível verificar o GPS.');
+}
 
-          try {
-            mostrarModalProgressoGPS(`Verificando localização da OS (tentativa ${tentativasFeitas} de 5)...`);
-            leituraAtual = await lerGPSUnico();
-            distanciaAtual = calcularDistanciaMetros(leituraAtual.lat, leituraAtual.lng, coordSalva.lat, coordSalva.lng);
-            fecharModalProgressoGPS();
-          } catch (err) {
-            fecharModalProgressoGPS();
-            if (tentativasFeitas < 5) {
-              throw new Error(`Não foi possível obter o GPS (tentativa ${tentativasFeitas} de 5). Ative a localização e tente abrir a OS novamente.`);
-            }
-          }
+  let cliente = null;
 
-          if (distanciaAtual <= RAIO_MAXIMO_METROS) {
-            localStorage.removeItem(chaveTentativas);
-            return bodyObj;
-          }
+  if (navigator.onLine) {
+    const consultaUrl =
+      `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}` +
+      '&select=idcliente,nome,rota_mapa';
 
-          if (tentativasFeitas < 5) {
-            throw new Error(
-              `Você está a ${distanciaAtual}m do local cadastrado (limite 200m). Aproxime-se do cliente e tente abrir novamente (tentativa ${tentativasFeitas} de 5).`
-            );
-          }
+    const consulta = await originalFetch(consultaUrl, {
+      method: 'GET',
+      headers: Object.assign({}, lastSupabaseHeaders, headers || {})
+    });
 
-          const autorizacao = await solicitarAutorizacaoForaDoLocal(distanciaAtual, leituraAtual);
-          localStorage.removeItem(chaveTentativas);
+    if (!consulta.ok) {
+      const detalhe = await consulta.text().catch(() => '');
+      throw new Error(
+        `Não foi possível consultar o cliente no Supabase (${consulta.status}). ${detalhe}`
+      );
+    }
 
-          const coordAtualStr = leituraAtual ? `${leituraAtual.lat.toFixed(6)}, ${leituraAtual.lng.toFixed(6)}` : 'GPS indisponível';
-          const registroObs = `[${autorizacao.observacao} | Distância: ${distanciaAtual}m | GPS: ${coordAtualStr}]`;
-          const obsAnterior = bodyObj.observacao_os || (osCache && osCache.observacao_os) || '';
-          bodyObj.observacao_os = obsAnterior ? `${obsAnterior}\n${registroObs}` : registroObs;
+    const clientes = await consulta.json();
 
-          if (idos) {
-            await enviarOuEnfileirar(
-              `${baseUrl}/rest/v1/tbosanexo`,
-              'POST',
-              headers,
-              {
-                idos,
-                tipoanexo: 'FOTO',
-                tipofoto: 'FORA_DO_LOCAL',
-                nomeanexo: autorizacao.fotoNome,
-                arquivo_url: autorizacao.fotoBase64,
-                mime_type: autorizacao.fotoMime,
-                tamanho_bytes: autorizacao.fotoTamanho,
-                observacao: `${autorizacao.observacao} (${distanciaAtual}m - GPS: ${coordAtualStr})`,
-                local: coordAtualStr,
-                origem_registro: 'APP',
-                status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
-                data_upload: new Date().toISOString()
-              },
-              true
-            );
-          }
-          return bodyObj;
-        }
+    if (!Array.isArray(clientes) || clientes.length === 0) {
+      throw new Error(`Cliente ${idcliente} não encontrado no Supabase.`);
+    }
+
+    cliente = clientes[0];
+  } else {
+    cliente = await obterCliente(idcliente, baseUrl, headers);
+  }
+
+  const rotaBruta =
+    cliente && cliente.rota_mapa != null
+      ? String(cliente.rota_mapa).trim()
+      : '';
+
+  // Sem coordenada: captura e grava. A função auxiliar preserva qualquer valor já existente.
+  if (!rotaBruta) {
+    const resultado = await salvarCoordenadaGPSSeVazia(
+      idcliente,
+      baseUrl,
+      headers
+    );
+
+    if (resultado.status === 'gravada') {
+      alert(`Localização gravada no servidor: ${resultado.coordenada}`);
+    } else if (resultado.status === 'pendente') {
+      alert(
+        'GPS capturado. A gravação ficou pendente e será enviada quando houver conexão.'
+      );
+    }
+
+    return bodyObj;
+  }
+
+  // Não sobrescreve valores preenchidos que não sejam coordenadas reconhecidas.
+  const coordSalva = parseCoordenadas(rotaBruta);
+  if (!coordSalva) {
+    return bodyObj;
+  }
+
+  const chaveTentativas = TENTATIVAS_PREFIX + (idos || idcliente);
+  const tentativasFeitas =
+    parseInt(localStorage.getItem(chaveTentativas) || '0', 10) + 1;
+
+  localStorage.setItem(chaveTentativas, String(tentativasFeitas));
+
+  let leituraAtual;
+
+  try {
+    mostrarModalProgressoGPS(
+      `Verificando localização da OS (tentativa ${tentativasFeitas} de 5)...`
+    );
+    leituraAtual = await lerGPSUnico();
+  } catch (erro) {
+    throw new Error(
+      `Não foi possível obter o GPS. Verifique a permissão de localização e tente novamente.`
+    );
+  } finally {
+    fecharModalProgressoGPS();
+  }
+
+  const distanciaAtual = calcularDistanciaMetros(
+    leituraAtual.lat,
+    leituraAtual.lng,
+    coordSalva.lat,
+    coordSalva.lng
+  );
+
+  if (distanciaAtual <= RAIO_MAXIMO_METROS) {
+    localStorage.removeItem(chaveTentativas);
+    return bodyObj;
+  }
+
+  if (tentativasFeitas < 5) {
+    throw new Error(
+      `Você está a ${distanciaAtual}m do local cadastrado (limite 200m). ` +
+      `Aproxime-se do cliente e tente novamente (tentativa ${tentativasFeitas} de 5).`
+    );
+  }
+
+  const autorizacao = await solicitarAutorizacaoForaDoLocal(
+    distanciaAtual,
+    leituraAtual
+  );
+  localStorage.removeItem(chaveTentativas);
+
+  const coordAtualStr =
+    `${leituraAtual.lat.toFixed(6)}, ${leituraAtual.lng.toFixed(6)}`;
+
+  const registroObs =
+    `[${autorizacao.observacao} | Distância: ${distanciaAtual}m | GPS: ${coordAtualStr}]`;
+
+  const obsAnterior =
+    bodyObj.observacao_os ||
+    (osCache && osCache.observacao_os) ||
+    '';
+
+  bodyObj.observacao_os = obsAnterior
+    ? `${obsAnterior}\n${registroObs}`
+    : registroObs;
+
+  if (idos) {
+    await enviarOuEnfileirar(
+      `${baseUrl}/rest/v1/tbosanexo`,
+      'POST',
+      headers,
+      {
+        idos,
+        tipoanexo: 'FOTO',
+        tipofoto: 'FORA_DO_LOCAL',
+        nomeanexo: autorizacao.fotoNome,
+        arquivo_url: autorizacao.fotoBase64,
+        mime_type: autorizacao.fotoMime,
+        tamanho_bytes: autorizacao.fotoTamanho,
+        observacao:
+          `${autorizacao.observacao} (${distanciaAtual}m - GPS: ${coordAtualStr})`,
+        local: coordAtualStr,
+        origem_registro: 'APP',
+        status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
+        data_upload: new Date().toISOString()
+      },
+      true
+    );
+  }
+
+  return bodyObj;
+}
 
         function updateBanner() {
           const queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
@@ -720,12 +957,16 @@
           if (queue.length === 0) { updateBanner(); return; }
           mostrarLogoSincronizandoCentral(true);
           const remaining = [];
-          for (const item of queue) {
-            try {
-              const res = await originalFetch(item.url, item.init);
-              if (!res.ok && res.status >= 500) remaining.push(item);
-            } catch (e) { remaining.push(item); }
-          }
+for (const item of queue) {
+  try {
+    const res = await originalFetch(item.url, item.init);
+
+    // Mantém na fila qualquer resposta HTTP com erro, inclusive 4xx.
+    if (!res.ok) remaining.push(item);
+  } catch (e) {
+    remaining.push(item);
+  }
+}
           localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
           updateBanner();
           mostrarLogoSincronizandoCentral(false);
