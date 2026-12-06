@@ -402,37 +402,87 @@ async function capturarERegistrarRotaVazia(elementoOrigem, idclienteInformado) {
           return originalOpen(str, '_system');
         };
 
-        function localizarIdClienteNaTela(elementoOrigem) {
-          const container = (elementoOrigem && elementoOrigem.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr')) || document.body;
-          const textoBloco = normalizarSemAcento(container.textContent);
-          const textoTelaInteira = normalizarSemAcento(document.body.textContent);
+function localizarIdClienteNaTela(elementoOrigem) {
+  const obterIdCliente = (os) =>
+    os && (os.idcliente || (os.tbcliente && os.tbcliente.idcliente));
 
-          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/) || textoTelaInteira.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
-          if (matchOs) {
-            const osCache = obterOSDoCache(parseInt(matchOs[1], 10));
-            if (osCache) {
-              const id = osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente);
-              if (id) return id;
-            }
-          }
+  const lerOSDoCache = (numeroOS) => {
+    const os = obterOSDoCache(numeroOS);
+    return obterIdCliente(os);
+  };
 
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
-              try {
-                const lista = JSON.parse(localStorage.getItem(k) || '[]');
-                if (Array.isArray(lista)) {
-                  const achado = lista.find((c) => {
-                    const nomeNorm = normalizarSemAcento(c.nome);
-                    return nomeNorm.length > 3 && (textoBloco.includes(nomeNorm) || textoTelaInteira.includes(nomeNorm));
-                  });
-                  if (achado) return achado.idcliente;
-                }
-              } catch (err) {}
-            }
-          }
-          return null;
+  let atual = elementoOrigem instanceof Element
+    ? elementoOrigem
+    : null;
+
+  // Procura primeiro IDs explícitos ou o número da OS nos elementos próximos ao GPS.
+  for (let nivel = 0; atual && atual !== document.body && nivel < 10; nivel++) {
+    const idDireto =
+      atual.getAttribute('data-idcliente') ||
+      atual.getAttribute('data-cliente-id') ||
+      atual.getAttribute('data-id-cliente');
+
+    if (idDireto) return idDireto;
+
+    const idOS =
+      atual.getAttribute('data-idos') ||
+      atual.getAttribute('data-id-os');
+
+    if (idOS) {
+      const idEncontrado = lerOSDoCache(idOS);
+      if (idEncontrado) return idEncontrado;
+    }
+
+    const texto = normalizarSemAcento(atual.textContent || '');
+    const matchOS = texto.match(
+      /(?:\bOS\b|\bO\.S\.?\b|\bN[º°O]\.?)\s*[:#-]?\s*(\d+)/i
+    );
+
+    if (matchOS) {
+      const idEncontrado = lerOSDoCache(parseInt(matchOS[1], 10));
+      if (idEncontrado) return idEncontrado;
+    }
+
+    // Usa somente o texto do elemento/card mais próximo, nunca o da tela inteira.
+    if (texto.length > 0) {
+      const idsEncontrados = new Set();
+
+      for (let i = 0; i < localStorage.length; i++) {
+        const chave = localStorage.key(i);
+        if (!chave || !chave.startsWith(CACHE_PREFIX) || !chave.includes('/tbcliente')) {
+          continue;
         }
+
+        try {
+          const lista = JSON.parse(localStorage.getItem(chave) || '[]');
+          if (!Array.isArray(lista)) continue;
+
+          for (const cliente of lista) {
+            const nome = normalizarSemAcento(cliente && cliente.nome);
+            const id = cliente && cliente.idcliente;
+
+            if (id && nome.length > 3 && texto.includes(nome)) {
+              idsEncontrados.add(String(id));
+            }
+          }
+        } catch (erro) {}
+      }
+
+      // Só associa pelo nome se houver exatamente um cliente correspondente.
+      if (idsEncontrados.size === 1) {
+        return Array.from(idsEncontrados)[0];
+      }
+
+      if (idsEncontrados.size > 1) {
+        return null;
+      }
+    }
+
+    atual = atual.parentElement;
+  }
+
+  return null;
+}
 
         // 1. Dispara automaticamente ao abrir uma OS se rota_mapa estiver vazio no SGAE/Supabase
         let ultimaOsVerificadaGps = null;
