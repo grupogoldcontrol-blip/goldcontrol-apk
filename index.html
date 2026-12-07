@@ -24,6 +24,35 @@
         let lastSupabaseUrl = 'https://ovchdkrufhgjajkhcspk.supabase.co';
         let lastSupabaseHeaders = {};
 
+        function esconderAvisoSincronizacao() {
+          const avisoAntigo = document.getElementById('gc-offline-banner');
+          if (avisoAntigo) avisoAntigo.style.display = 'none';
+
+          if (!document.body) return;
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let texto;
+          while ((texto = walker.nextNode())) {
+            const conteudo = (texto.nodeValue || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            if (!conteudo.includes('sincronizando') || !conteudo.includes('servidor') || !conteudo.includes('alteracao')) continue;
+
+            let elemento = texto.parentElement;
+            for (let nivel = 0; elemento && nivel < 6 && elemento !== document.body; nivel++, elemento = elemento.parentElement) {
+              const estilo = window.getComputedStyle(elemento);
+              const posicao = elemento.getBoundingClientRect();
+              const cor = estilo.backgroundColor || '';
+              const verde = /rgba?\(\s*\d+\s*,\s*(1[0-9]{2}|[2-9]\d{2})\s*,\s*\d+/i.test(cor);
+              if ((estilo.position === 'fixed' || posicao.bottom >= window.innerHeight - 4) && verde) {
+                elemento.style.setProperty('display', 'none', 'important');
+                break;
+              }
+            }
+          }
+        }
+
+        const observadorAvisoSync = new MutationObserver(esconderAvisoSincronizacao);
+        observadorAvisoSync.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+        document.addEventListener('DOMContentLoaded', esconderAvisoSincronizacao);
+
         function normalizarSemAcento(txt) {
           return String(txt || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g,' ').trim().toUpperCase();
         }
@@ -297,7 +326,6 @@
           const alvo = ehElementoRota(evento.target);
           if (!alvo) return;
 
-          evento.preventEvent?.();
           evento.preventDefault();
           evento.stopPropagation();
 
