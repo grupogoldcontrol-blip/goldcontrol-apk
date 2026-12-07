@@ -146,8 +146,8 @@
 
             try {
               const st = window.getComputedStyle(atual);
-              const cores = (st.backgroundColor || '') + ' ' + (st.color || '') + ' ' + (st.borderColor || '');
-              const match = cores.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+              const cores = (st.backgroundColor || '') + ' ' + (st.color || '') + ' ' + (st.borderColor || '').replace(/;$/, '');
+              const match = cores.match(/rgba?\((\d+),(\d+),(\d+)/);
               if (match && +match[1] > 180 && +match[2] < 90 && +match[3] < 90) return atual;
             } catch (e) {}
 
@@ -319,7 +319,9 @@
             if (base) lastSupabaseUrl = base[1];
             if (init.headers) {
               if (init.headers instanceof Headers) {
-                init.headers.forEach((valor, chave) => { serializableHeaders[chave] = valor; });
+                init.headers.forEach((valor, chave) => {
+                  lastSupabaseHeaders[chave] = valor;
+                });
               } else {
                 Object.assign(lastSupabaseHeaders, init.headers);
               }
