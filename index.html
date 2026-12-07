@@ -385,7 +385,8 @@ async function capturarERegistrarRotaVazia(elementoOrigem, idclienteInformado) {
           const originalOpen = window.open.bind(window);
 
         function abrirMapaNoSistema(dest) {
-          const dominio = ['https://', 'https://google.com', '/maps/dir/?api=1&destination='].join('');
+          const dominio = 'https://www.google.com/maps/dir/?api=1&destination=';
+originalOpen(dominio + encodeURIComponent(dest), '_system');
           originalOpen(dominio + encodeURIComponent(dest), '_system');
         }
 
@@ -412,11 +413,11 @@ function localizarIdClienteNaTela(elementoOrigem) {
   };
 
   let atual = elementoOrigem instanceof Element
-    ? elementoOrigem
-    : null;
+  ? elementoOrigem
+  : document.body;
 
   // Procura primeiro IDs explícitos ou o número da OS nos elementos próximos ao GPS.
-  for (let nivel = 0; atual && atual !== document.body && nivel < 10; nivel++) {
+  for (let nivel = 0; atual && nivel < 10; nivel++) {
     const idDireto =
       atual.getAttribute('data-idcliente') ||
       atual.getAttribute('data-cliente-id') ||
