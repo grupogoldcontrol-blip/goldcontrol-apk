@@ -27,14 +27,12 @@
         function esconderAvisoSincronizacao() {
           const avisoAntigo = document.getElementById('gc-offline-banner');
           if (avisoAntigo) avisoAntigo.style.display = 'none';
-
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
           let texto;
           while ((texto = walker.nextNode())) {
             const conteudo = (texto.nodeValue || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
             if (!conteudo.includes('sincronizando') || !conteudo.includes('servidor') || !conteudo.includes('alteracao')) continue;
-
             let elemento = texto.parentElement;
             for (let nivel = 0; elemento && nivel < 6 && elemento !== document.body; nivel++, elemento = elemento.parentElement) {
               const estilo = window.getComputedStyle(elemento);
@@ -80,26 +78,17 @@
         function localizarOSNoCache(numeroExibido) {
           const numero = String(numeroExibido || '').replace(/^0+(?=\d)/, '').trim();
           if (!numero) return null;
-
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (!k || !k.startsWith(CACHE_PREFIX) || !k.includes('/tbos')) continue;
             try {
               const lista = JSON.parse(localStorage.getItem(k) || '[]');
               if (!Array.isArray(lista)) continue;
-
               const os = lista.find(item => {
                 if (!item) return false;
-                const campos = [
-                  item.numero_os, item.numero, item.codigo_os, item.os,
-                  item.nro_os, item.idos, item.numeroOS, item.codigo,
-                  item.num_os, item.numeroservico
-                ];
-                return campos.some(valor =>
-                  String(valor ?? '').replace(/^0+(?=\d)/, '').trim() === numero
-                );
+                const campos = [item.numero_os, item.numero, item.codigo_os, item.os, item.nro_os, item.idos, item.numeroOS, item.codigo, item.num_os, item.numeroservico];
+                return campos.some(valor => String(valor ?? '').replace(/^0+(?=\d)/, '').trim() === numero);
               });
-
               if (os) return obterIdCliente(os);
             } catch (e) {}
           }
@@ -108,19 +97,10 @@
 
         function localizarIdClienteNaTela(elementoOrigem) {
           let atual = elementoOrigem instanceof Element ? elementoOrigem : document.body;
-
           for (let nivel = 0; atual && nivel < 12; nivel++) {
-            const idDireto = atual.getAttribute && (
-              atual.getAttribute('data-idcliente') ||
-              atual.getAttribute('data-cliente-id') ||
-              atual.getAttribute('data-id-cliente')
-            );
+            const idDireto = atual.getAttribute && (atual.getAttribute('data-idcliente') || atual.getAttribute('data-cliente-id') || atual.getAttribute('data-id-cliente'));
             if (idDireto) return idDireto;
-
-            const idOS = atual.getAttribute && (
-              atual.getAttribute('data-idos') ||
-              atual.getAttribute('data-id-os')
-            );
+            const idOS = atual.getAttribute && (atual.getAttribute('data-idos') || atual.getAttribute('data-id-os'));
             if (idOS) {
               const os = obterOSDoCache(idOS);
               const id = obterIdCliente(os);
@@ -128,7 +108,6 @@
               const encontradoPorNumero = localizarOSNoCache(idOS);
               if (encontradoPorNumero) return encontradoPorNumero;
             }
-
             const texto = normalizarSemAcento(atual.textContent || '');
             const matchOS = texto.match(/(?:\bOS\b|\bO\.S\.\b|\bN[º°O]\.?\s*[:#-]?|#)\s*(\d+)/i);
             if (matchOS) {
@@ -137,7 +116,6 @@
               const encontrado = localizarOSNoCache(matchOS[1]);
               if (encontrado) return encontrado;
             }
-
             if (texto.length > 0) {
               const idsEncontrados = new Set();
               for (let i = 0; i < localStorage.length; i++) {
@@ -156,32 +134,33 @@
               if (idsEncontrados.size === 1) return Array.from(idsEncontrados)[0];
               if (idsEncontrados.size > 1) return null;
             }
-
             atual = atual.parentElement;
           }
           return null;
         }
 
         function ehElementoRota(el) {
-          let atual = el;
-          for (let nivel = 0; atual && nivel < 6 && atual !== document.body; nivel++) {
-            const info = normalizarSemAcento(
-              (atual.textContent || '') + ' ' +
-              (atual.getAttribute && atual.getAttribute('aria-label') || '') + ' ' +
-              (atual.getAttribute && atual.getAttribute('title') || '') + ' ' +
-              (typeof atual.className === 'string' ? atual.className : '')
-            );
-            if (/\b(ROTA|MAPA|GPS|LOCALIZACAO|LOCAL)\b/.test(info)) return atual;
-
-            try {
-              const st = window.getComputedStyle(atual);
-              const cores = (st.backgroundColor || '') + ' ' + (st.color || '') + ' ' + (st.borderColor || '').replace(/;$/, '');
-              const match = cores.match(/rgba?\((\d+),(\d+),(\d+)/);
-              if (match && +match[1] > 180 && +match[2] < 90 && +match[3] < 90) return atual;
-            } catch (e) {}
-
-            atual = atual.parentElement;
-          }
+          if (!(el instanceof Element)) return null;
+          const controle = el.closest('button, a, [role="button"], [onclick], [tabindex]');
+          if (!controle) return null;
+          const iconeInfo = Array.from(controle.querySelectorAll('svg, [aria-label], [title]'))
+            .map(item => [item.getAttribute('aria-label'), item.getAttribute('title'), item.getAttribute('data-lucide'), item.getAttribute('class')].join(' ')).join(' ');
+          const info = normalizarSemAcento([
+            controle.innerText || controle.textContent || '',
+            controle.getAttribute('aria-label') || '',
+            controle.getAttribute('title') || '',
+            typeof controle.className === 'string' ? controle.className : '',
+            controle.getAttribute('data-testid') || '',
+            iconeInfo
+          ].join(' '));
+          if (/\b(CONCLUIR|FINALIZAR|ENCERRAR|SALVAR|FECHAR|CANCELAR|VOLTAR)\b/.test(info)) return null;
+          if (/\b(ROTA|MAPA|GPS|LOCALIZACAO|LOCATION|PIN)\b/.test(info)) return controle;
+          try {
+            const estilo = window.getComputedStyle(controle);
+            const cores = (estilo.backgroundColor || '') + ' ' + (estilo.color || '') + ' ' + (estilo.borderColor || '');
+            const vermelho = /rgba?\(\s*(1[89]\d|2\d\d)\s*,\s*([0-9]|[1-8]\d)\s*,\s*([0-9]|[1-8]\d)/i.test(cores);
+            if (vermelho && controle.querySelector('svg')) return controle;
+          } catch (e) {}
           return null;
         }
 
@@ -201,11 +180,7 @@
         function lerGPS() {
           return new Promise((resolve, reject) => {
             if (!navigator.geolocation) return reject(new Error('GPS não suportado neste dispositivo.'));
-            navigator.geolocation.getCurrentPosition(
-              pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-              err => reject(err),
-              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-            );
+            navigator.geolocation.getCurrentPosition(pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }), err => reject(err), { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
           });
         }
 
@@ -218,10 +193,7 @@
               if (!Array.isArray(lista)) continue;
               let alterado = false;
               lista.forEach(cliente => {
-                if (String(cliente.idcliente) === String(idcliente)) {
-                  cliente.rota_mapa = coordenada;
-                  alterado = true;
-                }
+                if (String(cliente.idcliente) === String(idcliente)) { cliente.rota_mapa = coordenada; alterado = true; }
               });
               if (alterado) localStorage.setItem(k, JSON.stringify(lista));
             } catch (e) {}
@@ -233,13 +205,9 @@
             try {
               const url = `${lastSupabaseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`;
               const res = await originalFetch(url, { method:'GET', headers:Object.assign({}, lastSupabaseHeaders) });
-              if (res.ok) {
-                const data = await res.json();
-                if (Array.isArray(data) && data.length) return data[0];
-              }
+              if (res.ok) { const data = await res.json(); if (Array.isArray(data) && data.length) return data[0]; }
             } catch (e) {}
           }
-
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (!k || !k.startsWith(CACHE_PREFIX) || !k.includes('/tbcliente')) continue;
@@ -254,14 +222,9 @@
         }
 
         async function capturarECadastrar(idcliente) {
-          if (!idcliente) {
-            alert('Não consegui identificar o cliente desta OS para verificar a rota.');
-            return;
-          }
-
+          if (!idcliente) { alert('Não consegui identificar o cliente desta OS para verificar a rota.'); return; }
           const consultaUrl = `${lastSupabaseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`;
           const headers = Object.assign({}, lastSupabaseHeaders);
-
           try {
             const consulta = await originalFetch(consultaUrl, { method:'GET', headers });
             if (consulta.ok) {
@@ -270,33 +233,26 @@
                 const existente = clientes[0].rota_mapa == null ? '' : String(clientes[0].rota_mapa).trim();
                 if (existente) {
                   const coordenada = parseCoordenadas(existente);
-                  if (coordenada) {
-                    abrirMapaNoSistema(`${coordenada.lat},${coordenada.lng}`);
-                    return;
-                  }
+                  if (coordenada) { abrirMapaNoSistema(`${coordenada.lat},${coordenada.lng}`); return; }
                   alert('O cliente tem rota cadastrada, mas o formato não é reconhecido. Ela não foi sobrescrita.');
                   return;
                 }
               }
             }
-
             const gps = await lerGPS();
             const coordenada = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
             const patchUrl = new URL(`${lastSupabaseUrl}/rest/v1/tbcliente`);
             patchUrl.searchParams.set('idcliente', `eq.${idcliente}`);
             patchUrl.searchParams.set('or', '(rota_mapa.is.null,rota_mapa.eq.)');
-
             const gravacao = await originalFetch(patchUrl.toString(), {
               method:'PATCH',
               headers:Object.assign({}, headers, {'Content-Type':'application/json','Prefer':'return=representation'}),
               body:JSON.stringify({ rota_mapa: coordenada })
             });
-
             if (!gravacao.ok) {
               const detalhe = await gravacao.text().catch(() => '');
               throw new Error(`O Supabase recusou a gravação (${gravacao.status}). ${detalhe}`);
             }
-
             atualizarCacheCliente(idcliente, coordenada);
             alert(`Localização gravada no servidor: ${coordenada}`);
           } catch (erro) {
@@ -314,10 +270,7 @@
           const str = String(url);
           if (/google\.com\/maps|maps\.google|goo\.gl\/maps/i.test(str)) {
             const coordenada = parseCoordenadas(str);
-            if (coordenada) {
-              abrirMapaNoSistema(`${coordenada.lat},${coordenada.lng}`);
-              return null;
-            }
+            if (coordenada) { abrirMapaNoSistema(`${coordenada.lat},${coordenada.lng}`); return null; }
           }
           return originalOpen(str, '_system');
         };
@@ -325,46 +278,31 @@
         document.addEventListener('click', async function (evento) {
           const alvo = ehElementoRota(evento.target);
           if (!alvo) return;
-
           evento.preventDefault();
           evento.stopPropagation();
-
+          evento.stopImmediatePropagation();
           const idcliente = localizarIdClienteNaTela(alvo);
-          if (!idcliente) {
-            alert('Não consegui identificar o cliente desta OS para verificar a rota.');
-            return;
-          }
-
+          if (!idcliente) { alert('Não consegui identificar o cliente desta OS para verificar a rota.'); return; }
           await capturarECadastrar(idcliente);
         }, true);
 
         window.fetch = async function (input, init = {}) {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
           const method = (init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
-
           if (url.includes('supabase.co')) {
             const base = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
             if (base) lastSupabaseUrl = base[1];
             if (init.headers) {
-              if (init.headers instanceof Headers) {
-                init.headers.forEach((valor, chave) => {
-                  lastSupabaseHeaders[chave] = valor;
-                });
-              } else {
-                Object.assign(lastSupabaseHeaders, init.headers);
-              }
+              if (init.headers instanceof Headers) init.headers.forEach((valor, chave) => { lastSupabaseHeaders[chave] = valor; });
+              else Object.assign(lastSupabaseHeaders, init.headers);
             }
           }
-
           if (method === 'GET' && url.includes('/rest/v1/')) {
             const cacheKey = CACHE_PREFIX + url;
             if (navigator.onLine) {
               try {
                 const response = await originalFetch(input, init);
-                if (response.ok) {
-                  const text = await response.clone().text();
-                  try { localStorage.setItem(cacheKey, text); } catch (e) {}
-                }
+                if (response.ok) { const text = await response.clone().text(); try { localStorage.setItem(cacheKey, text); } catch (e) {} }
                 return response;
               } catch (e) {
                 const cached = localStorage.getItem(cacheKey);
@@ -374,7 +312,6 @@
             const cached = localStorage.getItem(cacheKey);
             if (cached) return new Response(cached, { status:200, headers:{'Content-Type':'application/json; charset=utf-8'} });
           }
-
           return originalFetch(input, init);
         };
       })();
