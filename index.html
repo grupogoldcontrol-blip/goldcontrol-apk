@@ -7,9 +7,17 @@
     <title>Gold Control App</title>
 
     <style>
-      @keyframes gcSpinBorder {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
+      @keyframes gcPulseLogo {
+        0%, 100% {
+          transform: scale(1);
+          opacity: 1;
+          filter: drop-shadow(0 0 0 rgba(21, 128, 61, 0));
+        }
+        50% {
+          transform: scale(1.24);
+          opacity: 0.72;
+          filter: drop-shadow(0 0 12px rgba(21, 128, 61, 0.65));
+        }
       }
 
       #gc-center-sync {
@@ -35,7 +43,6 @@
       }
 
       .gc-logo-ring {
-        position: relative;
         width: 74px;
         height: 74px;
         display: flex;
@@ -43,21 +50,12 @@
         justify-content: center;
       }
 
-      .gc-logo-ring-spinner {
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        border: 4px solid #e5e7eb;
-        border-top-color: #15803d;
-        border-right-color: #eab308;
-        animation: gcSpinBorder 0.85s linear infinite;
-      }
-
       .gc-logo-ring img {
         width: 52px;
         height: 52px;
         border-radius: 50%;
         object-fit: contain;
+        animation: gcPulseLogo 0.85s ease-in-out infinite;
       }
 
       input, textarea, select, button {
@@ -82,7 +80,7 @@
           if (!box) {
             box = document.createElement('div');
             box.id = 'gc-center-sync';
-            box.innerHTML = '<div class="gc-sync-box"><div class="gc-logo-ring"><div class="gc-logo-ring-spinner"></div><img src="./logo.png" alt="Gold Control" onerror="this.style.display=\'none\'" /></div><div style="font-size:13px;font-weight:bold;color:#15803d;">Sincronizando...</div></div>';
+            box.innerHTML = '<div class="gc-sync-box"><div class="gc-logo-ring"><img src="./logo.png" alt="Gold Control" onerror="this.style.display=\'none\'" /></div><div style="font-size:13px;font-weight:bold;color:#15803d;">Sincronizando...</div></div>';
             document.body.appendChild(box);
           }
           box.style.display = ativo ? 'flex' : 'none';
@@ -140,7 +138,6 @@
             .trim()
             .toUpperCase();
         }
-
         setInterval(function () {
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
@@ -242,7 +239,9 @@
                 { rota_mapa: coordPura },
                 true
               );
-             } catch (err) {
+              fecharModalProgressoGPS();
+              alert(`Localização registrada com sucesso: ${coordPura}`);
+            } catch (err) {
               fecharModalProgressoGPS();
               alert('Não foi possível obter o GPS. Verifique se a localização do aparelho está ativada.');
             } finally {
@@ -250,7 +249,6 @@
             }
           }
         }
-
         function ehElementoVermelhoOuRota(el) {
           let atual = el;
           for (let nivel = 0; nivel < 5 && atual && atual !== document.body; nivel++) {
@@ -328,6 +326,54 @@
           return null;
         }
 
+        function calcularDistanciaMetros(lat1, lon1, lat2, lon2) {
+          const R = 6371000;
+          const toRad = (deg) => (deg * Math.PI) / 180;
+          const dLat = toRad(lat2 - lat1);
+          const dLon = toRad(lon2 - lon1);
+          const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+          return Math.round(R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
+        }
+
+        function lerGPSUnico() {
+          return new Promise((resolve, reject) => {
+            if (!navigator.geolocation) return reject(new Error('GPS não suportado neste dispositivo.'));
+            navigator.geolocation.getCurrentPosition(
+              (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+              (err) => reject(err),
+              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+          });
+        }
+
+        async function obterCliente(idcliente, baseUrl, headers) {
+          if (navigator.onLine && baseUrl) {
+            try {
+              const reqHeaders = Object.assign({}, lastSupabaseHeaders, headers);
+              const res = await originalFetch(
+                `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,rota_mapa`,
+                { method: 'GET', headers: reqHeaders }
+              );
+              if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data) && data.length > 0) return data[0];
+              }
+            } catch (e) {}
+          }
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
+              try {
+                const lista = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(lista)) {
+                  const encontrado = lista.find((c) => String(c.idcliente) === String(idcliente));
+                  if (encontrado) return encontrado;
+                }
+              } catch (e) {}
+            }
+          }
           return null;
         }
 
@@ -387,7 +433,6 @@
             return false;
           }
         }
-
         function mostrarModalProgressoGPS(texto) {
           let modal = document.getElementById('gc-gps-progress');
           if (!modal) {
@@ -545,17 +590,6 @@
           }
 
           if (distanciaAtual <= RAIO_MAXIMO_METROS) {
-            localStorage.removeItem(chaveTentativas);
-            return bodyObj;
-          }
-
-          if (tentativasFeitas < 5) {
-            throw new Error(
-              `Você está a ${distanciaAtual}m do local cadastrado (limite 200m). Aproxime-se do cliente e tente abrir novamente (tentativa ${tentativasFeitas} de 5).`
-            );
-          }
-
-          const autorizacao = await solicitarAutorizacaoForaDoLocal(distanciaAtual, leituraAtual);
           localStorage.removeItem(chaveTentativas);
 
           const coordAtualStr = leituraAtual ? `${leituraAtual.lat.toFixed(6)}, ${leituraAtual.lng.toFixed(6)}` : 'GPS indisponível';
