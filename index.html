@@ -111,6 +111,20 @@
           });
         }
 
+        function validarAcaoArmadilhasAntesFechar() {
+          identificarGrupoOcAt();
+          const grupoAt = Array.from(document.querySelectorAll('input[data-gc-grupo="at"]'));
+          const tituloAt = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,legend,div,strong,b,p,span'))
+            .some((el) => /\bAT\b.*ACAO TOMADA/.test(normalizarSemAcento(el.textContent)));
+          if (!grupoAt.length) {
+            if (tituloAt) throw new Error('Não foi possível validar a Ação das Armadilhas. Selecione uma opção e tente fechar a OS novamente.');
+            return;
+          }
+          if (!grupoAt.some((opcao) => opcao.checked)) {
+            throw new Error('Preencha a Ação das Armadilhas antes de fechar a ordem de serviço.');
+          }
+        }
+
         setInterval(function () {
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
@@ -333,7 +347,13 @@
           }
           let currentBody = init.body || null;
           if ((method === 'PATCH' || method === 'POST') && url.includes('/rest/v1/tbos') && !url.includes('/rest/v1/tbosanexo') && typeof currentBody === 'string') {
-            try { const parsed = JSON.parse(currentBody); const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3; const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2); if (abertura && !parsed._gps_validado) { const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed); delete atualizado._gps_validado; currentBody = JSON.stringify(atualizado); init = Object.assign({}, init, { body: currentBody }); } }
+            try {
+              const parsed = JSON.parse(currentBody);
+              const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3;
+              const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2);
+              if (finalizacao) validarAcaoArmadilhasAntesFechar();
+              if (abertura && !parsed._gps_validado) { const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed); delete atualizado._gps_validado; currentBody = JSON.stringify(atualizado); init = Object.assign({}, init, { body: currentBody }); }
+            }
             catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
           }
           if (!navigator.onLine) { const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() }); localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); updateBanner(); return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); }
