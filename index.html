@@ -12,7 +12,11 @@
       .gc-logo-ring { position:relative; width:74px; height:74px; display:flex; align-items:center; justify-content:center; }
       .gc-logo-ring-spinner { position:absolute; inset:0; border-radius:50%; border:4px solid #e5e7eb; border-top-color:#15803d; border-right-color:#eab308; animation:gcSpinBorder .85s linear infinite; }
       .gc-logo-ring img { width:52px; height:52px; border-radius:50%; object-fit:contain; }
-      body, input, textarea, select, button { font-family: Arial, Helvetica, sans-serif !important; }
+      body, input, textarea, select, button { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, Helvetica, sans-serif !important; }
+
+      /* Exclusividade visual e correção tipográfica dos grupos OC/AT. */
+      [data-gc-grupo="oc"], [data-gc-grupo="at"] { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, Helvetica, sans-serif !important; }
+      [data-gc-grupo="oc"] *, [data-gc-grupo="at"] * { font-family: inherit !important; }
     </style>
     <script>
       (function () {
@@ -54,9 +58,58 @@
             .replace(/ServiÃ§o/g, 'Serviço').replace(/serviÃ§o/g, 'serviço').replace(/programaÃ§Ã£o/gi, 'programação')
             .replace(/orientaÃ§Ãµes/gi, 'orientações').replace(/Ãxrea/gi, 'Área').replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é')
             .replace(/Ã­/g, 'í').replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã /g, 'à').replace(/Ã£/g, 'ã')
-            .replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç').replace(/Ã¢/g, 'â').replace(/Ãª/g, 'ê').replace(/Ã´/g, 'ô');
+            .replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç').replace(/Ã¢/g, 'â').replace(/Ãª/g, 'ê').replace(/Ã´/g, 'ô')
+            .replace(/\bOcorrencia\b/gi, 'Ocorrência').replace(/\bAcao\b/gi, 'Ação').replace(/\bTomada\b/gi, 'Tomada')
+            .replace(/SOLICITADO CORRE(C|Ç)[AÃ]AO/gi, 'SOLICITADO CORREÇÃO')
+            .replace(/NÃO?O AUTORIZADO/gi, 'NÃO AUTORIZADO')
+            .replace(/CONS?UMIDA/g, 'CONSUMIDA')
+            .replace(/QU?EBRADA/g, 'QUEBRADA')
+            .replace(/VESTÃ?GIO/gi, 'VESTÍGIO');
         }
         function normalizarSemAcento(txt) { return String(txt || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+
+        function identificarGrupoOcAt() {
+          const titulos = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,legend,div,strong,b,p,span')).filter((el) => {
+            const t = normalizarSemAcento(el.textContent);
+            return /\bOC\b.*OCORR|\bAT\b.*ACAO TOMADA/.test(t);
+          });
+
+          titulos.forEach((titulo) => {
+            let inicio = titulo;
+            for (let i = 0; i < 8 && inicio && inicio !== document.body; i++) {
+              const opcoes = Array.from(inicio.querySelectorAll('input[type="checkbox"], input[type="radio"]'));
+              if (opcoes.length >= 2) {
+                const tipo = /\bOC\b.*OCORR/.test(normalizarSemAcento(titulo.textContent)) ? 'oc' : 'at';
+                inicio.setAttribute('data-gc-grupo', tipo);
+                opcoes.forEach((opcao) => {
+                  opcao.dataset.gcGrupo = tipo;
+                  opcao.style.fontFamily = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+                });
+                return;
+              }
+              inicio = inicio.parentElement;
+            }
+          });
+        }
+
+        function aplicarSelecaoUnicaOcAt() {
+          identificarGrupoOcAt();
+
+          document.querySelectorAll('input[type="checkbox"][data-gc-grupo], input[type="radio"][data-gc-grupo]').forEach((opcao) => {
+            if (opcao.dataset.gcUnicaPronta === '1') return;
+            opcao.dataset.gcUnicaPronta = '1';
+            opcao.addEventListener('change', function () {
+              if (!this.checked) return;
+              const grupo = this.dataset.gcGrupo;
+              document.querySelectorAll(`input[data-gc-grupo="${grupo}"]`).forEach((outra) => {
+                if (outra !== this && outra.checked) {
+                  outra.checked = false;
+                  outra.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+              });
+            }, true);
+          });
+        }
 
         setInterval(function () {
           if (!document.body) return;
@@ -64,7 +117,7 @@
           let node;
           while ((node = walker.nextNode())) {
             const val = node.nodeValue;
-            if (val && (/[ÃÂ]/.test(val) || val.trim() === 'Camera')) {
+            if (val && (/[ÃÂ]/.test(val) || /Ocorrencia|Acao|VEST...GIO|CORREA.*AO/i.test(val))) {
               const fixed = limparTexto(val).replace(/\bCamera\b/g, 'Câmera');
               if (fixed !== val) node.nodeValue = fixed;
             }
@@ -80,6 +133,7 @@
               }
             }
           });
+          aplicarSelecaoUnicaOcAt();
           document.querySelectorAll('button[disabled], [aria-disabled="true"]').forEach((btn) => {
             const info = normalizarSemAcento((btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '') + ' ' + (typeof btn.className === 'string' ? btn.className : ''));
             if (/ROTA|MAPA|GPS|LOCAL|PIN|LOCATION|EF4444|DC2626|RED|ROSE/i.test(info) || btn.querySelector('svg')) {
@@ -197,14 +251,14 @@
         }
         function mostrarModalProgressoGPS(texto) {
           let m = document.getElementById('gc-gps-progress');
-          if (!m) { m = document.createElement('div'); m.id = 'gc-gps-progress'; m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:Arial,sans-serif;'; m.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151"></div></div>'; document.body.appendChild(m); }
+          if (!m) { m = document.createElement('div'); m.id = 'gc-gps-progress'; m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;'; m.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151"></div></div>'; document.body.appendChild(m); }
           document.getElementById('gc-gps-progress-msg').textContent = texto;
         }
         function fecharModalProgressoGPS() { const m = document.getElementById('gc-gps-progress'); if (m) m.remove(); }
         function solicitarAutorizacaoForaDoLocal(distancia, gpsAtual) {
           return new Promise((resolve, reject) => {
             const overlay = document.createElement('div'); overlay.id = 'gc-fora-local-modal';
-            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
+            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;';
             overlay.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:420px;width:100%;max-height:90vh;overflow-y:auto"><div style="background:#fef2f2;border-left:4px solid #dc2626;padding:10px 12px;border-radius:6px;margin-bottom:14px"><div style="font-weight:bold;color:#991b1b;font-size:15px">5ª tentativa: fora do local cadastrado</div><div style="color:#7f1d1d;font-size:13px;margin-top:4px">Distância atual: <strong>' + distancia + ' m</strong> (limite 200 m). Tire uma foto e informe a observação para liberar a OS.</div></div><label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px">1. Foto obrigatória *</label><input id="gc-fora-foto" type="file" accept="image/*" capture="environment" style="width:100%;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px"><img id="gc-fora-preview" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-bottom:12px"><label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px">2. Observação *</label><textarea id="gc-fora-obs" rows="3" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:14px">Fora do local - </textarea><div id="gc-fora-erro" style="display:none;color:#dc2626;font-size:12px;font-weight:bold;margin-bottom:10px"></div><div style="display:flex;gap:10px;justify-content:flex-end"><button id="gc-fora-cancelar" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:bold">Cancelar</button><button id="gc-fora-confirmar" type="button" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold">Autorizar e abrir OS</button></div></div>';
             document.body.appendChild(overlay);
             const fotoInput = document.getElementById('gc-fora-foto'), preview = document.getElementById('gc-fora-preview'), obs = document.getElementById('gc-fora-obs'), erro = document.getElementById('gc-fora-erro');
@@ -257,7 +311,7 @@
         }
         function updateBanner() {
           const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); let banner = document.getElementById('gc-offline-banner');
-          if (!navigator.onLine || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = navigator.onLine ? '#15803d' : '#b45309'; banner.textContent = navigator.onLine ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
+          if (!navigator.onLine || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = navigator.onLine ? '#15803d' : '#b45309'; banner.textContent = navigator.onLine ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
         }
         async function syncQueue() {
           if (!navigator.onLine) return; const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); if (!q.length) { updateBanner(); return; } mostrarLogoSincronizandoCentral(true); const remaining = [];
