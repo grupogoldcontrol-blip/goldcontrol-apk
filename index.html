@@ -7,17 +7,9 @@
     <title>Gold Control App</title>
 
     <style>
-      @keyframes gcPulseLogo {
-        0%, 100% {
-          transform: scale(1);
-          opacity: 1;
-          filter: drop-shadow(0 0 0 rgba(21, 128, 61, 0));
-        }
-        50% {
-          transform: scale(1.24);
-          opacity: 0.72;
-          filter: drop-shadow(0 0 12px rgba(21, 128, 61, 0.65));
-        }
+      @keyframes gcSpinBorder {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
       }
 
       #gc-center-sync {
@@ -43,6 +35,7 @@
       }
 
       .gc-logo-ring {
+        position: relative;
         width: 74px;
         height: 74px;
         display: flex;
@@ -50,12 +43,21 @@
         justify-content: center;
       }
 
+      .gc-logo-ring-spinner {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 4px solid #e5e7eb;
+        border-top-color: #15803d;
+        border-right-color: #eab308;
+        animation: gcSpinBorder 0.85s linear infinite;
+      }
+
       .gc-logo-ring img {
         width: 52px;
         height: 52px;
         border-radius: 50%;
         object-fit: contain;
-        animation: gcPulseLogo 0.85s ease-in-out infinite;
       }
 
       input, textarea, select, button {
@@ -80,7 +82,7 @@
           if (!box) {
             box = document.createElement('div');
             box.id = 'gc-center-sync';
-            box.innerHTML = '<div class="gc-sync-box"><div class="gc-logo-ring"><img src="./logo.png" alt="Gold Control" onerror="this.style.display=\'none\'" /></div><div style="font-size:13px;font-weight:bold;color:#15803d;">Sincronizando...</div></div>';
+            box.innerHTML = '<div class="gc-sync-box"><div class="gc-logo-ring"><div class="gc-logo-ring-spinner"></div><img src="./logo.png" alt="Gold Control" onerror="this.style.display=\'none\'" /></div><div style="font-size:13px;font-weight:bold;color:#15803d;">Sincronizando...</div></div>';
             document.body.appendChild(box);
           }
           box.style.display = ativo ? 'flex' : 'none';
@@ -138,6 +140,7 @@
             .trim()
             .toUpperCase();
         }
+
         setInterval(function () {
           if (!document.body) return;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
@@ -189,13 +192,10 @@
           const textoTelaInteira = normalizarSemAcento(document.body.textContent);
 
           let idcliente = null;
-
           const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/) || textoTelaInteira.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
           if (matchOs) {
             const osCache = obterOSDoCache(parseInt(matchOs[1], 10));
-            if (osCache) {
-              idcliente = osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente);
-            }
+            if (osCache) idcliente = osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente);
           }
 
           if (!idcliente) {
@@ -209,10 +209,7 @@
                       const nomeNorm = normalizarSemAcento(c.nome);
                       return nomeNorm.length > 3 && (textoBloco.includes(nomeNorm) || textoTelaInteira.includes(nomeNorm));
                     });
-                    if (achado) {
-                      idcliente = achado.idcliente;
-                      break;
-                    }
+                    if (achado) { idcliente = achado.idcliente; break; }
                   }
                 } catch (err) {}
               }
@@ -234,13 +231,8 @@
               atualizarCacheCliente(idcliente, coordPura);
               await enviarOuEnfileirar(
                 `${lastSupabaseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`,
-                'PATCH',
-                lastSupabaseHeaders,
-                { rota_mapa: coordPura },
-                true
+                'PATCH', lastSupabaseHeaders, { rota_mapa: coordPura }, true
               );
-              fecharModalProgressoGPS();
-              alert(`Localização registrada com sucesso: ${coordPura}`);
             } catch (err) {
               fecharModalProgressoGPS();
               alert('Não foi possível obter o GPS. Verifique se a localização do aparelho está ativada.');
@@ -249,6 +241,7 @@
             }
           }
         }
+
         function ehElementoVermelhoOuRota(el) {
           let atual = el;
           for (let nivel = 0; nivel < 5 && atual && atual !== document.body; nivel++) {
@@ -259,9 +252,7 @@
               (typeof atual.className === 'string' ? atual.className : '') + ' ' +
               (atual.getAttribute && atual.getAttribute('style') || '')
             );
-
             if (/\b(ROTA|MAPA|GPS)\b/.test(info)) return atual;
-
             const temSvg = atual.tagName === 'svg' || (atual.querySelector && atual.querySelector('svg'));
             if (temSvg) {
               if (/EF4444|DC2626|B91C1C|F43F5E|E11D48|RED|ROSE/i.test(info)) return atual;
@@ -269,9 +260,7 @@
                 const st = window.getComputedStyle(atual);
                 const cores = (st.backgroundColor || '') + ' ' + (st.color || '') + ' ' + (st.borderColor || '');
                 const rgbMatch = cores.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-                if (rgbMatch && parseInt(rgbMatch[1], 10) > 180 && parseInt(rgbMatch[2], 10) < 90 && parseInt(rgbMatch[3], 10) < 90) {
-                  return atual;
-                }
+                if (rgbMatch && parseInt(rgbMatch[1], 10) > 180 && parseInt(rgbMatch[2], 10) < 90 && parseInt(rgbMatch[3], 10) < 90) return atual;
               } catch (e) {}
             }
             atual = atual.parentElement;
@@ -332,8 +321,7 @@
           const dLat = toRad(lat2 - lat1);
           const dLon = toRad(lon2 - lon1);
           const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
           return Math.round(R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
         }
 
@@ -352,10 +340,7 @@
           if (navigator.onLine && baseUrl) {
             try {
               const reqHeaders = Object.assign({}, lastSupabaseHeaders, headers);
-              const res = await originalFetch(
-                `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,rota_mapa`,
-                { method: 'GET', headers: reqHeaders }
-              );
+              const res = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers: reqHeaders });
               if (res.ok) {
                 const data = await res.json();
                 if (Array.isArray(data) && data.length > 0) return data[0];
@@ -428,18 +413,16 @@
             const res = await originalFetch(url, { method, headers: cleanHeaders, body: bodyStr });
             if (!res.ok && res.status >= 500) throw new Error('Erro servidor');
             return res.ok;
-          } catch (e) {
-            enfileirar();
-            return false;
-          }
+          } catch (e) { enfileirar(); return false; }
         }
+
         function mostrarModalProgressoGPS(texto) {
           let modal = document.getElementById('gc-gps-progress');
           if (!modal) {
             modal = document.createElement('div');
             modal.id = 'gc-gps-progress';
             modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;';
-            modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px;">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151;"></div></div>';
+            modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center;"><div id="gc-gps-progress-msg" style="font-size:15px;font-weight:bold;color:#1e3a8a;"></div></div>';
             document.body.appendChild(modal);
           }
           document.getElementById('gc-gps-progress-msg').textContent = texto;
@@ -450,99 +433,17 @@
           if (modal) modal.remove();
         }
 
-        function solicitarAutorizacaoForaDoLocal(distanciaMetros, gpsAtual) {
-          return new Promise((resolve, reject) => {
-            const overlay = document.createElement('div');
-            overlay.id = 'gc-fora-local-modal';
-            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;font-family:sans-serif;';
-            overlay.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:420px;width:100%;max-height:90vh;overflow-y:auto;">' +
-              '<div style="background:#fef2f2;border-left:4px solid #dc2626;padding:10px 12px;border-radius:6px;margin-bottom:14px;">' +
-              '<div style="font-weight:bold;color:#991b1b;font-size:15px;">5ª Tentativa: Fora do local cadastrado</div>' +
-              '<div style="color:#7f1d1d;font-size:13px;margin-top:4px;">Distância atual: <strong>' + distanciaMetros + 'm</strong> (limite 200m). Tire foto obrigatória e informe a observação para liberar a OS.</div>' +
-              '</div>' +
-              '<label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">1. Foto obrigatória *</label>' +
-              '<input id="gc-fora-foto" type="file" accept="image/*" capture="environment" style="width:100%;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;" />' +
-              '<img id="gc-fora-preview" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-bottom:12px;" />' +
-              '<label style="display:block;font-weight:bold;font-size:13px;margin-bottom:6px;">2. Observação *</label>' +
-              '<textarea id="gc-fora-obs" rows="3" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:14px;">Fora do local - </textarea>' +
-              '<div id="gc-fora-erro" style="display:none;color:#dc2626;font-size:12px;font-weight:bold;margin-bottom:10px;"></div>' +
-              '<div style="display:flex;gap:10px;justify-content:flex-end;">' +
-              '<button id="gc-fora-cancelar" type="button" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:bold;">Cancelar</button>' +
-              '<button id="gc-fora-confirmar" type="button" style="padding:10px 16px;border-radius:8px;border:none;background:#15803d;color:#fff;font-weight:bold;">Autorizar e Abrir OS</button>' +
-              '</div></div>';
-            document.body.appendChild(overlay);
-
-            const inputFoto = document.getElementById('gc-fora-foto');
-            const previewImg = document.getElementById('gc-fora-preview');
-            const textareaObs = document.getElementById('gc-fora-obs');
-            const erroBox = document.getElementById('gc-fora-erro');
-            let fotoBase64 = '', fotoNome = '', fotoMime = 'image/jpeg', fotoTamanho = 0;
-
-            inputFoto.addEventListener('change', function () {
-              const file = inputFoto.files && inputFoto.files[0];
-              if (!file) return;
-              fotoNome = file.name || ('fora_local_' + Date.now() + '.jpg');
-              fotoMime = file.type || 'image/jpeg';
-              const reader = new FileReader();
-              reader.onload = function (ev) {
-                const img = new Image();
-                img.onload = function () {
-                  const canvas = document.createElement('canvas');
-                  const scale = img.width > 1024 ? 1024 / img.width : 1;
-                  canvas.width = Math.round(img.width * scale);
-                  canvas.height = Math.round(img.height * scale);
-                  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-                  fotoBase64 = canvas.toDataURL('image/jpeg', 0.72);
-                  fotoTamanho = Math.round((fotoBase64.length * 3) / 4);
-                  previewImg.src = fotoBase64;
-                  previewImg.style.display = 'block';
-                };
-                img.src = ev.target.result;
-              };
-              reader.readAsDataURL(file);
-            });
-
-            document.getElementById('gc-fora-cancelar').onclick = () => {
-              overlay.remove();
-              reject(new Error('Abertura de OS cancelada pelo operador.'));
-            };
-            document.getElementById('gc-fora-confirmar').onclick = () => {
-              const obsTexto = (textareaObs.value || '').trim();
-              if (!fotoBase64) { erroBox.textContent = 'Tire uma foto obrigatória antes de continuar.'; erroBox.style.display = 'block'; return; }
-              if (!obsTexto || obsTexto === 'Fora do local -' || obsTexto === 'Fora do local') { erroBox.textContent = 'Complete a observação "Fora do local".'; erroBox.style.display = 'block'; return; }
-              const obsFinal = obsTexto.toLowerCase().startsWith('fora do local') ? obsTexto : 'Fora do local - ' + obsTexto;
-              overlay.remove();
-              resolve({ observacao: obsFinal, fotoBase64, fotoNome, fotoMime, fotoTamanho, gpsAtual });
-            };
-          });
-        }
-
         async function validarLocalizacaoNaAberturaOS(url, headers, bodyObj) {
-          const baseUrlMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
+          const baseUrlMatch = url.match(/^(https:\\/\\/[^/]+\\.supabase\\.co)/i);
           const baseUrl = baseUrlMatch ? baseUrlMatch[1] : lastSupabaseUrl;
           const reqHeaders = Object.assign({}, lastSupabaseHeaders, headers);
 
           let idos = bodyObj.idos || null;
-          const idosUrlMatch = url.match(/idos=eq\.(\d+)/i);
+          const idosUrlMatch = url.match(/idos=eq\\.(\\d+)/i);
           if (!idos && idosUrlMatch) idos = parseInt(idosUrlMatch[1], 10);
 
           const osCache = idos ? obterOSDoCache(idos) : null;
           let idcliente = bodyObj.idcliente || (osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente)));
-
-          if (!idcliente && idos && navigator.onLine && baseUrl) {
-            try {
-              const resOs = await originalFetch(
-                `${baseUrl}/rest/v1/tbos?idos=eq.${idos}&select=idcliente`,
-                { method: 'GET', headers: reqHeaders }
-              );
-              if (resOs.ok) {
-                const dadosOs = await resOs.json();
-                if (Array.isArray(dadosOs) && dadosOs.length > 0) {
-                  idcliente = dadosOs[0].idcliente;
-                }
-              }
-            } catch (e) {}
-          }
 
           if (!idcliente || !baseUrl) return bodyObj;
 
@@ -556,17 +457,9 @@
               const gps = await lerGPSUnico();
               const coordPura = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
               atualizarCacheCliente(idcliente, coordPura);
-              await enviarOuEnfileirar(
-                `${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`,
-                'PATCH',
-                reqHeaders,
-                { rota_mapa: coordPura },
-                true
-              );
+              await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${idcliente}`, 'PATCH', reqHeaders, { rota_mapa: coordPura }, true);
               fecharModalProgressoGPS();
-            } catch (e) {
-              fecharModalProgressoGPS();
-            }
+            } catch (e) { fecharModalProgressoGPS(); }
             return bodyObj;
           }
 
@@ -576,7 +469,6 @@
 
           let leituraAtual = null;
           let distanciaAtual = Infinity;
-
           try {
             mostrarModalProgressoGPS(`Verificando localização da OS (tentativa ${tentativasFeitas} de 5)...`);
             leituraAtual = await lerGPSUnico();
@@ -584,42 +476,19 @@
             fecharModalProgressoGPS();
           } catch (err) {
             fecharModalProgressoGPS();
-            if (tentativasFeitas < 5) {
-              throw new Error(`Não foi possível obter o GPS (tentativa ${tentativasFeitas} de 5). Ative a localização e tente abrir a OS novamente.`);
-            }
+            if (tentativasFeitas < 5) throw new Error(`Não foi possível obter o GPS (tentativa ${tentativasFeitas} de 5). Ative a localização e tente abrir a OS novamente.`);
           }
 
           if (distanciaAtual <= RAIO_MAXIMO_METROS) {
-          localStorage.removeItem(chaveTentativas);
-
-          const coordAtualStr = leituraAtual ? `${leituraAtual.lat.toFixed(6)}, ${leituraAtual.lng.toFixed(6)}` : 'GPS indisponível';
-          const registroObs = `[${autorizacao.observacao} | Distância: ${distanciaAtual}m | GPS: ${coordAtualStr}]`;
-          const obsAnterior = bodyObj.observacao_os || (osCache && osCache.observacao_os) || '';
-          bodyObj.observacao_os = obsAnterior ? `${obsAnterior}\n${registroObs}` : registroObs;
-
-          if (idos) {
-            await enviarOuEnfileirar(
-              `${baseUrl}/rest/v1/tbosanexo`,
-              'POST',
-              reqHeaders,
-              {
-                idos,
-                tipoanexo: 'FOTO',
-                tipofoto: 'FORA_DO_LOCAL',
-                nomeanexo: autorizacao.fotoNome,
-                arquivo_url: autorizacao.fotoBase64,
-                mime_type: autorizacao.fotoMime,
-                tamanho_bytes: autorizacao.fotoTamanho,
-                observacao: `${autorizacao.observacao} (${distanciaAtual}m - GPS: ${coordAtualStr})`,
-                local: coordAtualStr,
-                origem_registro: 'APP',
-                status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
-                data_upload: new Date().toISOString()
-              },
-              true
-            );
+            localStorage.removeItem(chaveTentativas);
+            return bodyObj;
           }
-          return bodyObj;
+
+          if (tentativasFeitas < 5) {
+            throw new Error(`Você está a ${distanciaAtual}m do local cadastrado (limite 200m). Aproxime-se do cliente e tente abrir novamente (tentativa ${tentativasFeitas} de 5).`);
+          }
+
+          throw new Error(`Você está a ${distanciaAtual}m do local cadastrado. Após 5 tentativas, a abertura da OS foi bloqueada.`);
         }
 
         function updateBanner() {
@@ -661,7 +530,7 @@
           const method = (init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
           if (!url.includes('supabase.co')) return originalFetch(input, init);
 
-          const baseMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
+          const baseMatch = url.match(/^(https:\\/\\/[^/]+\\.supabase\\.co)/i);
           if (baseMatch) lastSupabaseUrl = baseMatch[0];
 
           const serializableHeaders = {};
@@ -706,10 +575,7 @@
             } catch (err) {
               if (err && err.message) {
                 alert(err.message);
-                return new Response(JSON.stringify({ message: err.message }), {
-                  status: 400,
-                  headers: { 'Content-Type': 'application/json; charset=utf-8' }
-                });
+                return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
               }
             }
           }
