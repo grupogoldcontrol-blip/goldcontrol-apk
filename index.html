@@ -35,59 +35,87 @@
               window.Capacitor.Plugins.App.exitApp();
               return;
             }
+            if (window.Capacitor && typeof window.Capacitor.toNative === 'function') {
+              window.Capacitor.toNative('App', 'exitApp', {});
+              return;
+            }
             if (navigator.app && typeof navigator.app.exitApp === 'function') {
               navigator.app.exitApp();
               return;
             }
           } catch (e) {}
-          window.close();
+          try { window.open('', '_self'); window.close(); } catch (e) {}
+          try { window.location.href = 'about:blank'; } catch (e) {}
         }
 
-        // Intercepta botão físico/gesto Voltar do Android para voltar telas internas em vez de fechar o app
-        function registrarControleVoltarNativo() {
-          if (window._gcBackHandlerRegistrado) return;
-          const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-          if (!capApp || typeof capApp.addListener !== 'function') return;
-          window._gcBackHandlerRegistrado = true;
+        function voltarTelaAnteriorApp() {
+          // 1. Fecha modais abertos primeiro
+          const modalFora = document.getElementById('gc-fora-local-modal');
+          if (modalFora) {
+            const btnCancel = document.getElementById('gc-fora-cancelar');
+            if (btnCancel) btnCancel.click();
+            else modalFora.remove();
+            return true;
+          }
+          const modaisAbertos = Array.from(document.querySelectorAll('[role="dialog"], [class*="modal"], [class*="fixed inset-0"]'))
+            .filter((el) => el.offsetParent !== null && el.id !== 'gc-center-sync' && el.id !== 'gc-gps-progress');
+          if (modaisAbertos.length) {
+            const ultimoModal = modaisAbertos[modaisAbertos.length - 1];
+            const btnFecharModal = Array.from(ultimoModal.querySelectorAll('button, [role="button"]'))
+              .find((b) => /^(OK|FECHAR|CANCELAR|VOLTAR|X|×)$/i.test(normalizarSemAcento(b.textContent)));
+            if (btnFecharModal) { btnFecharModal.click(); return true; }
+          }
 
-          capApp.addListener('backButton', function (data) {
-            // 1. Fecha modais abertos primeiro
-            const modalFora = document.getElementById('gc-fora-local-modal');
-            if (modalFora) {
-              const btnCanc = document.getElementById('gc-fora-cancelar');
-              if (btnCanc) btnCanc.click();
-              else modalFora.remove();
-              return;
-            }
-            const modalGps = document.getElementById('gc-gps-progress');
-            if (modalGps) {
-              modalGps.remove();
-              return;
-            }
+          // 2. Procura botão "Voltar" visível na tela do aplicativo (ex: dentro da OS)
+          const botoesVoltar = Array.from(document.querySelectorAll('button, a, [role="button"]')).filter((el) => {
+            if (el.offsetParent === null) return false;
+            const txt = normalizarSemAcento((el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
+            return txt === 'VOLTAR' || /\bVOLTAR\b/.test(txt);
+          });
+          if (botoesVoltar.length) {
+            botoesVoltar[0].click();
+            return true;
+          }
 
-            // 2. Procura qualquer botão "Voltar" visível na tela do aplicativo (ex: dentro da OS)
-            const botoes = Array.from(document.querySelectorAll('button, [role="button"], a'));
-            const btnVoltar = botoes.find((b) => {
-              if (!b.offsetParent) return false;
-              const txt = normalizarSemAcento((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''));
+          return false;
+        }
+
+        // Mantém uma âncora no histórico do navegador para capturar a tecla Voltar do Android via popstate
+        function garantirAncoraHistoricoAndroid() {
+          try {
+            const temVoltarNaTela = Array.from(document.querySelectorAll('button, a, [role="button"]')).some((el) => {
+              if (el.offsetParent === null) return false;
+              const txt = normalizarSemAcento((el.textContent || '') + ' ' + (el.getAttribute('aria-label') || ''));
               return txt === 'VOLTAR' || /\bVOLTAR\b/.test(txt);
             });
-            if (btnVoltar) {
-              btnVoltar.click();
-              return;
+            if (temVoltarNaTela && (!window.history.state || !window.history.state.gcTrap)) {
+              window.history.pushState({ gcTrap: true }, '', window.location.href);
             }
-
-            // 3. Se houver histórico de rota interna no React/WebView, volta uma página
-            if (data && data.canGoBack && window.history.length > 1) {
-              window.history.back();
-              return;
-            }
-
-            // 4. Só encerra o app se estiver na tela raiz (Login ou Lista Principal)
-            fecharAplicativoNativo();
-          });
+          } catch (e) {}
         }
-        setInterval(registrarControleVoltarNativo, 800);
+
+        window.addEventListener('popstate', function () {
+          if (voltarTelaAnteriorApp()) {
+            setTimeout(garantirAncoraHistoricoAndroid, 150);
+          }
+        });
+
+        function registrarControleNavegacaoNativa() {
+          garantirAncoraHistoricoAndroid();
+          try {
+            if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App && !window._gcBackRegistered) {
+              window._gcBackRegistered = true;
+              window.Capacitor.Plugins.App.addListener('backButton', function (info) {
+                if (voltarTelaAnteriorApp()) return;
+                if (info && info.canGoBack) {
+                  window.history.back();
+                  return;
+                }
+                fecharAplicativoNativo();
+              });
+            }
+          } catch (e) {}
+        }
 
         function mostrarLogoSincronizandoCentral(ativo) {
           if (!document.body) return;
@@ -106,15 +134,15 @@
           timerSpinner = setTimeout(() => mostrarLogoSincronizandoCentral(false), 1800);
         }
         document.addEventListener('click', function (e) {
-          const btn = e.target.closest('button, [role="button"]');
+          const btn = e.target.closest('button, [role="button"], a');
           if (!btn) return;
-          const textoBtn = (btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || '');
-          const normBtn = normalizarSemAcento(textoBtn);
+          const textoBtn = normalizarSemAcento((btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || ''));
 
-          // Botão "✕ Fechar" da tela de Login encerra o aplicativo
-          if (normBtn === 'FECHAR' || normBtn === 'X FECHAR' || /^✕?\s*FECHAR$/i.test(textoBtn.trim())) {
-            const temLogin = Boolean(document.querySelector('input[type="password"]'));
-            if (temLogin) {
+          // Botão "✕ Fechar" na tela inicial de Login encerra o aplicativo
+          if (textoBtn === 'FECHAR' || textoBtn === 'X FECHAR' || textoBtn === '✕ FECHAR' || /^[^A-Z0-9]*FECHAR$/.test(textoBtn)) {
+            const temSenha = Boolean(document.querySelector('input[type="password"]'));
+            const telaTexto = normalizarSemAcento(document.body ? document.body.textContent : '');
+            if (temSenha || /ACESSO AO SISTEMA|DIGITE SEU USUARIO E SENHA|MANTER CONECTADO/.test(telaTexto)) {
               e.preventDefault();
               e.stopPropagation();
               fecharAplicativoNativo();
@@ -122,8 +150,9 @@
             }
           }
 
-          if (/sincronizar|atualizar|salvar|finalizar|confirmar/i.test(textoBtn)) dispararSpinnerAcao();
+          if (/SINCRONIZAR|ATUALIZAR|SALVAR|FINALIZAR|CONFIRMAR/.test(textoBtn)) dispararSpinnerAcao();
         }, true);
+
 
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
