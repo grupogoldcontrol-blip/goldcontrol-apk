@@ -17,8 +17,7 @@
       /* Exclusividade visual e correção tipográfica dos grupos OC/AT. */
       [data-gc-grupo="oc"], [data-gc-grupo="at"] { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, Helvetica, sans-serif !important; }
       [data-gc-grupo="oc"] *, [data-gc-grupo="at"] * { font-family: inherit !important; }
-            #gc-offline-banner, button[class*="fixed"][class*="bottom"], div[class*="fixed"][class*="bottom"] button { display: none !important; }
-
+         
     </style>
     <script>
       (function () {
@@ -142,6 +141,14 @@
               btn.removeAttribute('disabled'); btn.setAttribute('aria-disabled', 'false'); btn.style.pointerEvents = 'auto'; btn.style.cursor = 'pointer';
             }
           });
+          document.querySelectorAll('button, [role="button"]').forEach((b) => {
+            if (/SINCRONIZAR PENDENCIA/i.test(normalizarSemAcento(b.textContent || ''))) {
+              const box = b.closest('div[class*="fixed"], div[class*="bottom"], div[style*="fixed"]') || b;
+              box.style.display = 'none';
+            }
+          });
+
+
         }, 350);
 
         let gcRegistrandoRota = false;
@@ -365,6 +372,8 @@
 
             gcInicioLiberado = true;
             btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+                        btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+
             btn.click();
           } catch (err) {
             if (err && err.message) alert(err.message);
@@ -375,6 +384,9 @@
         document.addEventListener('pointerdown', processarToqueIniciarAtendimento, true);
         document.addEventListener('touchstart', processarToqueIniciarAtendimento, { capture: true, passive: false });
         document.addEventListener('click', processarToqueIniciarAtendimento, true);
+                document.addEventListener('pointerup', processarToqueIniciarAtendimento, true);
+        document.addEventListener('touchend', processarToqueIniciarAtendimento, { capture: true, passive: false });
+
         window.fetch = async function (input, init = {}) {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
           const method = (init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
@@ -446,6 +458,8 @@
             const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             q.push({ url, init: { method, headers: Object.assign({}, lastSupabaseHeaders, serializableHeaders), body: currentBody }, timestamp: Date.now() });
             localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+                        updateBanner();
+
             return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           };
 
