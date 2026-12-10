@@ -323,14 +323,16 @@
           if (idos) await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', reqHeaders, { idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome, arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho, observacao: `${autorizacao.observacao} (${distancia} m - GPS: ${coordAtual})`, local: coordAtual, origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE', data_upload: new Date().toISOString() }, true);
           return bodyObj;
         }
-        function updateBanner() {
+       
+        function updateBanner(forcarOffline) {
+          const offlineReal = forcarOffline || !navigator.onLine;
           const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); let banner = document.getElementById('gc-offline-banner');
-          if (!navigator.onLine || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = navigator.onLine ? '#15803d' : '#b45309'; banner.textContent = navigator.onLine ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
+          if (offlineReal || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = !offlineReal ? '#15803d' : '#b45309'; banner.textContent = !offlineReal ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
         }
         async function syncQueue() {
           if (!navigator.onLine) return; const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); if (!q.length) { updateBanner(); return; } mostrarLogoSincronizandoCentral(true); const remaining = [];
           for (const item of q) { try { const r = await originalFetch(item.url, item.init); if (!r.ok && r.status >= 500) remaining.push(item); } catch (e) { remaining.push(item); } }
-          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining)); updateBanner(); mostrarLogoSincronizandoCentral(false);
+          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining)); updateBanner(remaining.length > 0); mostrarLogoSincronizandoCentral(false);
         }
         window.fetch = async function (input, init = {}) {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -356,12 +358,23 @@
             }
             catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
           }
-          if (!navigator.onLine) { const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() }); localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); updateBanner(); return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); }
-          return originalFetch(input, init);
+          const salvarNaFilaOffline = () => {
+            const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+            q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
+            localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+            updateBanner(true);
+            return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          };
+          if (!navigator.onLine) return salvarNaFilaOffline();
+          try {
+            return await originalFetch(input, init);
+          } catch (err) {
+            return salvarNaFilaOffline();
+          }
         };
-        window.addEventListener('online', () => { updateBanner(); syncQueue(); });
-        window.addEventListener('offline', updateBanner);
-        window.addEventListener('load', () => { updateBanner(); syncQueue(); });
+        window.addEventListener('online', () => { updateBanner(false); syncQueue(); });
+        window.addEventListener('offline', () => updateBanner(true));
+        window.addEventListener('load', () => { updateBanner(!navigator.onLine); syncQueue(); });
       })();
     </script>
     <script type="module" charset="UTF-8" src="./assets/index-dbmxe3kt.js"></script>
