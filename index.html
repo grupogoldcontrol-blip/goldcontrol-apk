@@ -324,15 +324,24 @@
           return bodyObj;
         }
        
-        function updateBanner(forcarOffline) {
-          const offlineReal = forcarOffline || !navigator.onLine;
-          const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); let banner = document.getElementById('gc-offline-banner');
-          if (offlineReal || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = !offlineReal ? '#15803d' : '#b45309'; banner.textContent = !offlineReal ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
+        function updateBanner() {
+          const banner = document.getElementById('gc-offline-banner');
+          if (banner) banner.remove();
         }
         async function syncQueue() {
-          if (!navigator.onLine) return; const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); if (!q.length) { updateBanner(); return; } mostrarLogoSincronizandoCentral(true); const remaining = [];
-          for (const item of q) { try { const r = await originalFetch(item.url, item.init); if (!r.ok && r.status >= 500) remaining.push(item); } catch (e) { remaining.push(item); } }
-          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining)); updateBanner(remaining.length > 0); mostrarLogoSincronizandoCentral(false);
+          if (!navigator.onLine) return;
+          const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+          if (!q.length) return;
+          const remaining = [];
+          for (const item of q) {
+            try {
+              const r = await originalFetch(item.url, item.init);
+              if (!r.ok && r.status >= 500) remaining.push(item);
+            } catch (e) {
+              remaining.push(item);
+            }
+          }
+          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
         }
         window.fetch = async function (input, init = {}) {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -341,28 +350,53 @@
           const baseMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
           if (baseMatch) lastSupabaseUrl = baseMatch[0];
           const serializableHeaders = {};
-          if (init.headers) { if (init.headers instanceof Headers) init.headers.forEach((v, k) => { serializableHeaders[k] = v; }); else Object.assign(serializableHeaders, init.headers); if (serializableHeaders.apikey) Object.assign(lastSupabaseHeaders, serializableHeaders); }
+          if (init.headers) {
+            if (init.headers instanceof Headers) init.headers.forEach((v, k) => { serializableHeaders[k] = v; });
+            else Object.assign(serializableHeaders, init.headers);
+            if (serializableHeaders.apikey) Object.assign(lastSupabaseHeaders, serializableHeaders);
+          }
           if (method === 'GET') {
             const key = CACHE_PREFIX + url;
-            if (navigator.onLine) { try { const r = await originalFetch(input, init); if (r.ok) { const text = await r.clone().text(); try { localStorage.setItem(key, text); } catch (e) {} } return r; } catch (e) { const cached = localStorage.getItem(key); if (cached) return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
+            if (navigator.onLine) {
+              try {
+                const r = await originalFetch(input, init);
+                if (r.ok) {
+                  const text = await r.clone().text();
+                  try { localStorage.setItem(key, text); } catch (e) {}
+                }
+                return r;
+              } catch (e) {
+                const cached = localStorage.getItem(key);
+                if (cached) return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+                return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+              }
+            }
             return new Response(localStorage.getItem(key) || '[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           }
           let currentBody = init.body || null;
           if ((method === 'PATCH' || method === 'POST') && url.includes('/rest/v1/tbos') && !url.includes('/rest/v1/tbosanexo') && typeof currentBody === 'string') {
             try {
               const parsed = JSON.parse(currentBody);
-              const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3;
-              const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2);
+              const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3 || parsed.status === 'FINALIZADA' || parsed.status === 'CONCLUIDA';
+              const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2 || parsed.status === 'EM_ANDAMENTO' || parsed.status === 'ABERTA' || method === 'PATCH');
               if (finalizacao) validarAcaoArmadilhasAntesFechar();
-              if (abertura && !parsed._gps_validado) { const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed); delete atualizado._gps_validado; currentBody = JSON.stringify(atualizado); init = Object.assign({}, init, { body: currentBody }); }
+              if (abertura && !parsed._gps_validado) {
+                const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed);
+                delete atualizado._gps_validado;
+                currentBody = JSON.stringify(atualizado);
+                init = Object.assign({}, init, { body: currentBody });
+              }
+            } catch (err) {
+              if (err && err.message) {
+                alert(err.message);
+                return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+              }
             }
-            catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
           }
           const salvarNaFilaOffline = () => {
             const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
             localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
-            updateBanner(true);
             return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           };
           if (!navigator.onLine) return salvarNaFilaOffline();
@@ -372,9 +406,8 @@
             return salvarNaFilaOffline();
           }
         };
-        window.addEventListener('online', () => { updateBanner(false); syncQueue(); });
-        window.addEventListener('offline', () => updateBanner(true));
-        window.addEventListener('load', () => { updateBanner(!navigator.onLine); syncQueue(); });
+        window.addEventListener('online', syncQueue);
+        window.addEventListener('load', () => { updateBanner(); syncQueue(); });
       })();
     </script>
     <script type="module" charset="UTF-8" src="./assets/index-dbmxe3kt.js"></script>
