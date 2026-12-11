@@ -437,26 +437,33 @@
             return salvarNaFilaOffline();
           }
         };
-                let gcBypassCliqueOffline = false;
+        const gcOsLiberadas = new Set();
+        let gcValidandoClique = false;
+
         document.addEventListener('click', async function (e) {
-          if (navigator.onLine || gcBypassCliqueOffline) return;
+          if (gcValidandoClique) return;
           const btn = e.target.closest('button, [role="button"]');
           if (!btn) return;
           const txt = normalizarSemAcento((btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || ''));
           if (!/INICIAR ATENDIMENTO|ABRIR OS|ABRIR O\.S\.|INICIAR OS/.test(txt)) return;
 
-          // Impede o app de pular direto para a tela da OS offline
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-
           const card = btn.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr') || document.body;
           const textoBloco = normalizarSemAcento(card.textContent);
           const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
           const idos = matchOs ? parseInt(matchOs[1], 10) : null;
+          const chaveLiberacao = idos ? `os_${idos}` : `btn_${txt}`;
+
+          // Se esta OS já passou pela validação (ou pela foto da 5ª tentativa), deixa abrir sem loop
+          if (gcOsLiberadas.has(chaveLiberacao)) return;
+
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+
           const osCache = idos ? obterOSDoCache(idos) : null;
           const idcliente = osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente));
 
+          gcValidandoClique = true;
           try {
             const resultado = await validarLocalizacaoNaAberturaOS(
               `${lastSupabaseUrl}/rest/v1/tbos${idos ? `?idos=eq.${idos}` : ''}`,
@@ -464,7 +471,9 @@
               { idos, idcliente }
             );
 
-            // Se houve autorização na 5ª tentativa, salva na fila offline para sincronizar quando voltar a internet
+            // Marca esta OS como liberada para evitar qualquer loop ao abrir a tela
+            gcOsLiberadas.add(chaveLiberacao);
+
             if (resultado && resultado.observacao_os && idos) {
               await enviarOuEnfileirar(
                 `${lastSupabaseUrl}/rest/v1/tbos?idos=eq.${idos}`,
@@ -475,14 +484,17 @@
               );
             }
 
-            // Libera o clique original para o app abrir a tela de relatório
-            gcBypassCliqueOffline = true;
-            btn.click();
-            setTimeout(() => { gcBypassCliqueOffline = false; }, 300);
+            // Dispara o clique original para abrir a tela do relatório
+            setTimeout(() => {
+              btn.click();
+              gcValidandoClique = false;
+            }, 50);
           } catch (err) {
+            gcValidandoClique = false;
             if (err && err.message) alert(err.message);
           }
         }, true);
+
 
         window.addEventListener('online', syncQueue);
         window.addEventListener('load', () => { updateBanner(); syncQueue(); });
