@@ -18,7 +18,7 @@
       [data-gc-grupo="oc"], [data-gc-grupo="at"] { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, Helvetica, sans-serif !important; }
       [data-gc-grupo="oc"] *, [data-gc-grupo="at"] * { font-family: inherit !important; }
     </style>
-    <script>
+     <script>
       (function () {
         const CACHE_PREFIX = 'gc_cache_';
         const QUEUE_KEY = 'gc_offline_queue';
@@ -244,11 +244,42 @@
         }
         async function obterCliente(idcliente, baseUrl, headers) {
           if (navigator.onLine && baseUrl) {
-            try { const r = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers: Object.assign({}, lastSupabaseHeaders, headers) }); if (r.ok) { const d = await r.json(); if (Array.isArray(d) && d.length) return d[0]; } } catch (e) {}
+            try {
+              const r = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers: Object.assign({}, lastSupabaseHeaders, headers) });
+              if (r.ok) {
+                const d = await r.json();
+                if (Array.isArray(d) && d.length) return d[0];
+              }
+            } catch (e) {}
           }
-          for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(a)) { const c = a.find((x) => String(x.idcliente) === String(idcliente)); if (c) return c; } } catch (e) {} } }
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
+              try {
+                const a = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(a)) {
+                  const c = a.find((x) => String(x.idcliente) === String(idcliente));
+                  if (c) return c;
+                }
+              } catch (e) {}
+            }
+          }
+          // Fallback offline: procura rota_mapa aninhada dentro do cache de tbos
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbos')) {
+              try {
+                const a = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(a)) {
+                  const o = a.find((x) => String(x.idcliente) === String(idcliente) && x.tbcliente && x.tbcliente.rota_mapa);
+                  if (o) return o.tbcliente;
+                }
+              } catch (e) {}
+            }
+          }
           return null;
         }
+
         function obterOSDoCache(idos) {
           for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbos')) { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(a)) { const o = a.find((x) => String(x.idos) === String(idos)); if (o) return o; } } catch (e) {} } }
           return null;
@@ -406,6 +437,53 @@
             return salvarNaFilaOffline();
           }
         };
+                let gcBypassCliqueOffline = false;
+        document.addEventListener('click', async function (e) {
+          if (navigator.onLine || gcBypassCliqueOffline) return;
+          const btn = e.target.closest('button, [role="button"]');
+          if (!btn) return;
+          const txt = normalizarSemAcento((btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || ''));
+          if (!/INICIAR ATENDIMENTO|ABRIR OS|ABRIR O\.S\.|INICIAR OS/.test(txt)) return;
+
+          // Impede o app de pular direto para a tela da OS offline
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+
+          const card = btn.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr') || document.body;
+          const textoBloco = normalizarSemAcento(card.textContent);
+          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
+          const idos = matchOs ? parseInt(matchOs[1], 10) : null;
+          const osCache = idos ? obterOSDoCache(idos) : null;
+          const idcliente = osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente));
+
+          try {
+            const resultado = await validarLocalizacaoNaAberturaOS(
+              `${lastSupabaseUrl}/rest/v1/tbos${idos ? `?idos=eq.${idos}` : ''}`,
+              lastSupabaseHeaders,
+              { idos, idcliente }
+            );
+
+            // Se houve autorização na 5ª tentativa, salva na fila offline para sincronizar quando voltar a internet
+            if (resultado && resultado.observacao_os && idos) {
+              await enviarOuEnfileirar(
+                `${lastSupabaseUrl}/rest/v1/tbos?idos=eq.${idos}`,
+                'PATCH',
+                lastSupabaseHeaders,
+                { observacao_os: resultado.observacao_os, _gps_validado: true },
+                false
+              );
+            }
+
+            // Libera o clique original para o app abrir a tela de relatório
+            gcBypassCliqueOffline = true;
+            btn.click();
+            setTimeout(() => { gcBypassCliqueOffline = false; }, 300);
+          } catch (err) {
+            if (err && err.message) alert(err.message);
+          }
+        }, true);
+
         window.addEventListener('online', syncQueue);
         window.addEventListener('load', () => { updateBanner(); syncQueue(); });
       })();
