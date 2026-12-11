@@ -18,7 +18,7 @@
       [data-gc-grupo="oc"], [data-gc-grupo="at"] { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, Helvetica, sans-serif !important; }
       [data-gc-grupo="oc"] *, [data-gc-grupo="at"] * { font-family: inherit !important; }
     </style>
-     <script>
+    <script>
       (function () {
         const CACHE_PREFIX = 'gc_cache_';
         const QUEUE_KEY = 'gc_offline_queue';
@@ -244,42 +244,11 @@
         }
         async function obterCliente(idcliente, baseUrl, headers) {
           if (navigator.onLine && baseUrl) {
-            try {
-              const r = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers: Object.assign({}, lastSupabaseHeaders, headers) });
-              if (r.ok) {
-                const d = await r.json();
-                if (Array.isArray(d) && d.length) return d[0];
-              }
-            } catch (e) {}
+            try { const r = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers: Object.assign({}, lastSupabaseHeaders, headers) }); if (r.ok) { const d = await r.json(); if (Array.isArray(d) && d.length) return d[0]; } } catch (e) {}
           }
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) {
-              try {
-                const a = JSON.parse(localStorage.getItem(k) || '[]');
-                if (Array.isArray(a)) {
-                  const c = a.find((x) => String(x.idcliente) === String(idcliente));
-                  if (c) return c;
-                }
-              } catch (e) {}
-            }
-          }
-          // Fallback offline: procura rota_mapa aninhada dentro do cache de tbos
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbos')) {
-              try {
-                const a = JSON.parse(localStorage.getItem(k) || '[]');
-                if (Array.isArray(a)) {
-                  const o = a.find((x) => String(x.idcliente) === String(idcliente) && x.tbcliente && x.tbcliente.rota_mapa);
-                  if (o) return o.tbcliente;
-                }
-              } catch (e) {}
-            }
-          }
+          for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(a)) { const c = a.find((x) => String(x.idcliente) === String(idcliente)); if (c) return c; } } catch (e) {} } }
           return null;
         }
-
         function obterOSDoCache(idos) {
           for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbos')) { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(a)) { const o = a.find((x) => String(x.idos) === String(idos)); if (o) return o; } } catch (e) {} } }
           return null;
@@ -354,25 +323,14 @@
           if (idos) await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', reqHeaders, { idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome, arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho, observacao: `${autorizacao.observacao} (${distancia} m - GPS: ${coordAtual})`, local: coordAtual, origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE', data_upload: new Date().toISOString() }, true);
           return bodyObj;
         }
-       
         function updateBanner() {
-          const banner = document.getElementById('gc-offline-banner');
-          if (banner) banner.remove();
+          const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); let banner = document.getElementById('gc-offline-banner');
+          if (!navigator.onLine || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = navigator.onLine ? '#15803d' : '#b45309'; banner.textContent = navigator.onLine ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
         }
         async function syncQueue() {
-          if (!navigator.onLine) return;
-          const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-          if (!q.length) return;
-          const remaining = [];
-          for (const item of q) {
-            try {
-              const r = await originalFetch(item.url, item.init);
-              if (!r.ok && r.status >= 500) remaining.push(item);
-            } catch (e) {
-              remaining.push(item);
-            }
-          }
-          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+          if (!navigator.onLine) return; const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); if (!q.length) { updateBanner(); return; } mostrarLogoSincronizandoCentral(true); const remaining = [];
+          for (const item of q) { try { const r = await originalFetch(item.url, item.init); if (!r.ok && r.status >= 500) remaining.push(item); } catch (e) { remaining.push(item); } }
+          localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining)); updateBanner(); mostrarLogoSincronizandoCentral(false);
         }
         window.fetch = async function (input, init = {}) {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -381,64 +339,43 @@
           const baseMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
           if (baseMatch) lastSupabaseUrl = baseMatch[0];
           const serializableHeaders = {};
-          if (init.headers) {
-            if (init.headers instanceof Headers) init.headers.forEach((v, k) => { serializableHeaders[k] = v; });
-            else Object.assign(serializableHeaders, init.headers);
-            if (serializableHeaders.apikey) Object.assign(lastSupabaseHeaders, serializableHeaders);
-          }
+          if (init.headers) { if (init.headers instanceof Headers) init.headers.forEach((v, k) => { serializableHeaders[k] = v; }); else Object.assign(serializableHeaders, init.headers); if (serializableHeaders.apikey) Object.assign(lastSupabaseHeaders, serializableHeaders); }
           if (method === 'GET') {
             const key = CACHE_PREFIX + url;
-            if (navigator.onLine) {
-              try {
-                const r = await originalFetch(input, init);
-                if (r.ok) {
-                  const text = await r.clone().text();
-                  try { localStorage.setItem(key, text); } catch (e) {}
-                }
-                return r;
-              } catch (e) {
-                const cached = localStorage.getItem(key);
-                if (cached) return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-                return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-              }
-            }
+            if (navigator.onLine) { try { const r = await originalFetch(input, init); if (r.ok) { const text = await r.clone().text(); try { localStorage.setItem(key, text); } catch (e) {} } return r; } catch (e) { const cached = localStorage.getItem(key); if (cached) return new Response(cached, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
             return new Response(localStorage.getItem(key) || '[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           }
           let currentBody = init.body || null;
           if ((method === 'PATCH' || method === 'POST') && url.includes('/rest/v1/tbos') && !url.includes('/rest/v1/tbosanexo') && typeof currentBody === 'string') {
             try {
               const parsed = JSON.parse(currentBody);
-              const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3 || parsed.status === 'FINALIZADA' || parsed.status === 'CONCLUIDA';
-              const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2 || parsed.status === 'EM_ANDAMENTO' || parsed.status === 'ABERTA' || method === 'PATCH');
+              const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3;
+              const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2);
               if (finalizacao) validarAcaoArmadilhasAntesFechar();
-              if (abertura && !parsed._gps_validado) {
-                const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed);
-                delete atualizado._gps_validado;
-                currentBody = JSON.stringify(atualizado);
-                init = Object.assign({}, init, { body: currentBody });
-              }
-            } catch (err) {
-              if (err && err.message) {
-                alert(err.message);
-                return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-              }
+              if (abertura && !parsed._gps_validado) { const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed); delete atualizado._gps_validado; currentBody = JSON.stringify(atualizado); init = Object.assign({}, init, { body: currentBody }); }
             }
+            catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
           }
-          const salvarNaFilaOffline = () => {
-            const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-            q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
-            localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
-            return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-          };
-          if (!navigator.onLine) return salvarNaFilaOffline();
-          try {
-            return await originalFetch(input, init);
-          } catch (err) {
-            return salvarNaFilaOffline();
-          }
+          if (!navigator.onLine) { const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() }); localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); updateBanner(); return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); }
+          return originalFetch(input, init);
         };
-        const gcOsLiberadas = new Set();
+                const gcOsLiberadas = new Set();
         let gcValidandoClique = false;
+
+        function dispararAberturaReal(btnAlvo, textoBotao) {
+          let botaoAtual = (btnAlvo && document.body.contains(btnAlvo)) ? btnAlvo : null;
+          if (!botaoAtual) {
+            botaoAtual = Array.from(document.querySelectorAll('button, [role="button"]')).find((b) => {
+              const t = normalizarSemAcento((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''));
+              return t === textoBotao || /INICIAR ATENDIMENTO|ABRIR OS|ABRIR O\.S\.|INICIAR OS/.test(t);
+            });
+          }
+          if (!botaoAtual) return;
+
+          ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach((tipo) => {
+            botaoAtual.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
+          });
+        }
 
         document.addEventListener('click', async function (e) {
           if (gcValidandoClique) return;
@@ -453,7 +390,6 @@
           const idos = matchOs ? parseInt(matchOs[1], 10) : null;
           const chaveLiberacao = idos ? `os_${idos}` : `btn_${txt}`;
 
-          // Se esta OS já passou pela validação (ou pela foto da 5ª tentativa), deixa abrir sem loop
           if (gcOsLiberadas.has(chaveLiberacao)) return;
 
           e.preventDefault();
@@ -471,32 +407,32 @@
               { idos, idcliente }
             );
 
-            // Marca esta OS como liberada para evitar qualquer loop ao abrir a tela
             gcOsLiberadas.add(chaveLiberacao);
 
             if (resultado && resultado.observacao_os && idos) {
-              await enviarOuEnfileirar(
-                `${lastSupabaseUrl}/rest/v1/tbos?idos=eq.${idos}`,
-                'PATCH',
-                lastSupabaseHeaders,
-                { observacao_os: resultado.observacao_os, _gps_validado: true },
-                false
-              );
+              try {
+                await enviarOuEnfileirar(
+                  `${lastSupabaseUrl}/rest/v1/tbos?idos=eq.${idos}`,
+                  'PATCH',
+                  lastSupabaseHeaders,
+                  { observacao_os: resultado.observacao_os, _gps_validado: true },
+                  false
+                );
+              } catch (errFila) {}
             }
 
-            // Dispara o clique original para abrir a tela do relatório
             setTimeout(() => {
-              btn.click();
+              dispararAberturaReal(btn, txt);
               gcValidandoClique = false;
-            }, 50);
+            }, 80);
           } catch (err) {
             gcValidandoClique = false;
             if (err && err.message) alert(err.message);
           }
         }, true);
 
-
-        window.addEventListener('online', syncQueue);
+        window.addEventListener('online', () => { updateBanner(); syncQueue(); });
+        window.addEventListener('offline', updateBanner);
         window.addEventListener('load', () => { updateBanner(); syncQueue(); });
       })();
     </script>
