@@ -449,7 +449,7 @@
             }
             catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
           }
-           if (!navigator.onLine) {
+           const salvarNaFilaOffline = () => {
             const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
             localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
@@ -463,9 +463,16 @@
               respostaOffline = Object.assign({}, osSalva || {}, bodyParsed, { offline_queued: true });
             } catch (e) {}
             return new Response(JSON.stringify([respostaOffline]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          };
+
+          if (!navigator.onLine) return salvarNaFilaOffline();
+
+          try {
+            return await originalFetch(input, init);
+          } catch (netErr) {
+            return salvarNaFilaOffline();
           }
 
-          return originalFetch(input, init);
         };
         window.addEventListener('online', () => { updateBanner(); syncQueue(); });
         window.addEventListener('offline', updateBanner);
