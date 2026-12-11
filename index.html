@@ -25,6 +25,14 @@
         const TENTATIVAS_PREFIX = 'gc_gps_tries_';
         const RAIO_MAXIMO_METROS = 200;
         const originalFetch = window.fetch.bind(window);
+                const originalAlert = window.alert.bind(window);
+        window.alert = function (msg) {
+          if (!navigator.onLine && /localiza(ç|c)(ã|a)o n(ã|a)o foi gravada/i.test(String(msg || ''))) {
+            return;
+          }
+          return originalAlert(msg);
+        };
+
         let lastSupabaseUrl = 'https://ovchdkrufhgjajkhcspk.supabase.co';
         let lastSupabaseHeaders = {};
         let timerSpinner = null;
@@ -326,28 +334,78 @@
           let idos = bodyObj.idos || null;
           const idosMatch = url.match(/idos=eq\.(\d+)/i);
           if (!idos && idosMatch) idos = parseInt(idosMatch[1], 10);
-          const osCache = idos ? obterOSDoCache(idos) : null;
+          let osCache = idos ? obterOSDoCache(idos) : null;
           let idcliente = bodyObj.idcliente || (osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente)));
+
+          if (!idcliente && idos) {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (!k || !k.startsWith(CACHE_PREFIX)) continue;
+              try {
+                const raw = JSON.parse(localStorage.getItem(k) || 'null');
+                const lista = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.data) ? raw.data : (raw && raw.idos ? [raw] : []));
+                const achou = lista.find((x) => x && String(x.idos) === String(idos));
+                if (achou) {
+                  osCache = osCache || achou;
+                  idcliente = achou.idcliente || (achou.tbcliente && achou.tbcliente.idcliente);
+                  if (idcliente) break;
+                }
+              } catch (e) {}
+            }
+          }
+
           if (!idcliente && idos && navigator.onLine && baseUrl) {
             try { const r = await originalFetch(`${baseUrl}/rest/v1/tbos?idos=eq.${idos}&select=idcliente`, { method: 'GET', headers: reqHeaders }); if (r.ok) { const d = await r.json(); if (Array.isArray(d) && d.length) idcliente = d[0].idcliente; } } catch (e) {}
           }
-          if (!idcliente || !baseUrl) return bodyObj;
-          const cliente = await obterCliente(idcliente, baseUrl, reqHeaders);
-          const rota = cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '';
+
+          if (navigator.onLine && (!idcliente || !baseUrl)) return bodyObj;
+
+          const cliente = idcliente ? await obterCliente(idcliente, baseUrl, reqHeaders) : null;
+          const rota = (cliente && cliente.rota_mapa ? String(cliente.rota_mapa).trim() : '') || (osCache && osCache.rota_mapa ? String(osCache.rota_mapa).trim() : '');
           const coordSalva = rota ? parseCoordenadas(rota) : null;
+
           if (!coordSalva) {
-            try { mostrarModalProgressoGPS('Primeiro acesso no local: registrando localização GPS...'); const gps = await lerGPSUnico(); const coord = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`; atualizarCacheCliente(idcliente, coord); await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}`, 'PATCH', reqHeaders, { rota_mapa: coord }, true); fecharModalProgressoGPS(); }
-            catch (e) { fecharModalProgressoGPS(); throw new Error('Não foi possível registrar a localização GPS. Ative a localização e tente novamente.'); }
+            try {
+              mostrarModalProgressoGPS('Primeiro acesso no local: registrando localização GPS...');
+              const gps = await lerGPSUnico();
+              const coord = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
+              if (idcliente) {
+                atualizarCacheCliente(idcliente, coord);
+                await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}`, 'PATCH', reqHeaders, { rota_mapa: coord }, true);
+              }
+              if (idos) {
+                await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', reqHeaders, {
+                  idos, tipoanexo: 'GPS', tipofoto: 'ABERTURA_OS', nomeanexo: 'localizacao_abertura.txt',
+                  observacao: `Localização registrada na abertura: ${coord}`, local: coord,
+                  origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE',
+                  data_upload: new Date().toISOString()
+                }, false);
+              }
+              fecharModalProgressoGPS();
+            } catch (e) {
+              fecharModalProgressoGPS();
+              throw new Error('Não foi possível registrar a localização GPS. Ative a localização e tente novamente.');
+            }
             return bodyObj;
           }
+
           const chave = TENTATIVAS_PREFIX + (idos || idcliente);
           const tentativas = (parseInt(localStorage.getItem(chave) || '0', 10) || 0) + 1;
           localStorage.setItem(chave, String(tentativas));
           let gps, distancia;
-          try { mostrarModalProgressoGPS(`Verificando localização da OS (tentativa ${tentativas} de 5)...`); gps = await lerGPSUnico(); distancia = calcularDistanciaMetros(gps.lat, gps.lng, coordSalva.lat, coordSalva.lng); fecharModalProgressoGPS(); }
-          catch (e) { fecharModalProgressoGPS(); throw new Error(`Não foi possível obter o GPS na tentativa ${tentativas} de 5. Ative a localização e tente novamente.`); }
+          try {
+            mostrarModalProgressoGPS(`Verificando localização da OS (tentativa ${tentativas} de 5)...`);
+            gps = await lerGPSUnico();
+            distancia = calcularDistanciaMetros(gps.lat, gps.lng, coordSalva.lat, coordSalva.lng);
+            fecharModalProgressoGPS();
+          } catch (e) {
+            fecharModalProgressoGPS();
+            throw new Error(`Não foi possível obter o GPS na tentativa ${tentativas} de 5. Ative a localização e tente novamente.`);
+          }
+
           if (distancia <= RAIO_MAXIMO_METROS) { localStorage.removeItem(chave); return bodyObj; }
           if (tentativas < 5) throw new Error(`Você está a ${distancia} m do local cadastrado (limite 200 m). Aproxime-se e tente novamente (tentativa ${tentativas} de 5).`);
+
           const autorizacao = await solicitarAutorizacaoForaDoLocal(distancia, gps);
           localStorage.removeItem(chave);
           const coordAtual = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
@@ -357,6 +415,7 @@
           if (idos) await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', reqHeaders, { idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome, arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho, observacao: `${autorizacao.observacao} (${distancia} m - GPS: ${coordAtual})`, local: coordAtual, origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE', data_upload: new Date().toISOString() }, true);
           return bodyObj;
         }
+
         function updateBanner() {
           const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); let banner = document.getElementById('gc-offline-banner');
           if (!navigator.onLine || q.length) { if (!banner) { banner = document.createElement('div'); banner.id = 'gc-offline-banner'; banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;padding:6px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:#fff;font-weight:bold;text-align:center;'; document.body.appendChild(banner); } banner.style.background = navigator.onLine ? '#15803d' : '#b45309'; banner.textContent = navigator.onLine ? `Sincronizando ${q.length} alteração(ões) com o servidor...` : 'Modo offline ativo' + (q.length ? ` • ${q.length} alteração(ões) aguardando sinal` : ''); } else if (banner) banner.remove();
