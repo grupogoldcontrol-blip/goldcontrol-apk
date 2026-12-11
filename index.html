@@ -246,7 +246,22 @@
           if (navigator.onLine && baseUrl) {
             try { const r = await originalFetch(`${baseUrl}/rest/v1/tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,rota_mapa`, { method: 'GET', headers: Object.assign({}, lastSupabaseHeaders, headers) }); if (r.ok) { const d = await r.json(); if (Array.isArray(d) && d.length) return d[0]; } } catch (e) {}
           }
-          for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(a)) { const c = a.find((x) => String(x.idcliente) === String(idcliente)); if (c) return c; } } catch (e) {} } }
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith(CACHE_PREFIX)) continue;
+            try {
+              const a = JSON.parse(localStorage.getItem(k) || '[]');
+              if (!Array.isArray(a)) continue;
+              if (k.includes('/tbcliente')) {
+                const c = a.find((x) => String(x.idcliente) === String(idcliente));
+                if (c) return c;
+              }
+              if (k.includes('/tbos')) {
+                const o = a.find((x) => String(x.idcliente) === String(idcliente) || (x.tbcliente && String(x.tbcliente.idcliente) === String(idcliente)));
+                if (o) return o.tbcliente ? Object.assign({ idcliente: o.idcliente || o.tbcliente.idcliente }, o.tbcliente) : { idcliente: o.idcliente, rota_mapa: o.rota_mapa || '' };
+              }
+            } catch (e) {}
+          }
           return null;
         }
         function obterOSDoCache(idos) {
@@ -254,8 +269,27 @@
           return null;
         }
         function atualizarCacheCliente(idcliente, coord) {
-          for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIX) && k.includes('/tbcliente')) { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(a)) { let changed = false; a.forEach((c) => { if (String(c.idcliente) === String(idcliente)) { c.rota_mapa = coord; changed = true; } }); if (changed) localStorage.setItem(k, JSON.stringify(a)); } } catch (e) {} } }
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith(CACHE_PREFIX)) continue;
+            try {
+              const a = JSON.parse(localStorage.getItem(k) || '[]');
+              if (!Array.isArray(a)) continue;
+              let changed = false;
+              if (k.includes('/tbcliente')) {
+                a.forEach((c) => { if (String(c.idcliente) === String(idcliente)) { c.rota_mapa = coord; changed = true; } });
+              }
+              if (k.includes('/tbos')) {
+                a.forEach((o) => {
+                  if (String(o.idcliente) === String(idcliente)) { o.rota_mapa = coord; changed = true; }
+                  if (o.tbcliente && String(o.tbcliente.idcliente) === String(idcliente)) { o.tbcliente.rota_mapa = coord; changed = true; }
+                });
+              }
+              if (changed) localStorage.setItem(k, JSON.stringify(a));
+            } catch (e) {}
+          }
         }
+
         async function enviarOuEnfileirar(url, method, headers, bodyObj, aguardarResposta) {
           const h = Object.assign({}, lastSupabaseHeaders, headers, { 'Content-Type': 'application/json', 'Prefer': aguardarResposta ? 'return=representation' : 'return=minimal' });
           const body = JSON.stringify(bodyObj);
@@ -356,81 +390,24 @@
             }
             catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
           }
-          if (!navigator.onLine) { const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() }); localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); updateBanner(); return new Response(JSON.stringify([{ offline_queued: true }]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); }
+           if (!navigator.onLine) {
+            const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+            q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
+            localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+            updateBanner();
+            let respostaOffline = { offline_queued: true };
+            try {
+              const bodyParsed = typeof currentBody === 'string' ? JSON.parse(currentBody) : {};
+              const idMatch = url.match(/idos=eq\.(\d+)/i);
+              const idBusca = bodyParsed.idos || (idMatch ? parseInt(idMatch[1], 10) : null);
+              const osSalva = idBusca ? obterOSDoCache(idBusca) : null;
+              respostaOffline = Object.assign({}, osSalva || {}, bodyParsed, { offline_queued: true });
+            } catch (e) {}
+            return new Response(JSON.stringify([respostaOffline]), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+          }
+
           return originalFetch(input, init);
         };
-                const gcOsLiberadas = new Set();
-        let gcValidandoClique = false;
-
-        function dispararAberturaReal(btnAlvo, textoBotao) {
-          let botaoAtual = (btnAlvo && document.body.contains(btnAlvo)) ? btnAlvo : null;
-          if (!botaoAtual) {
-            botaoAtual = Array.from(document.querySelectorAll('button, [role="button"]')).find((b) => {
-              const t = normalizarSemAcento((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''));
-              return t === textoBotao || /INICIAR ATENDIMENTO|ABRIR OS|ABRIR O\.S\.|INICIAR OS/.test(t);
-            });
-          }
-          if (!botaoAtual) return;
-
-          ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach((tipo) => {
-            botaoAtual.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
-          });
-        }
-
-        document.addEventListener('click', async function (e) {
-          if (gcValidandoClique) return;
-          const btn = e.target.closest('button, [role="button"]');
-          if (!btn) return;
-          const txt = normalizarSemAcento((btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || ''));
-          if (!/INICIAR ATENDIMENTO|ABRIR OS|ABRIR O\.S\.|INICIAR OS/.test(txt)) return;
-
-          const card = btn.closest('[class*="card"], [class*="border"], [class*="shadow"], [class*="rounded"], li, tr') || document.body;
-          const textoBloco = normalizarSemAcento(card.textContent);
-          const matchOs = textoBloco.match(/(?:OS|O\.S\.|N[º°O]\.?|#)\s*(\d+)/);
-          const idos = matchOs ? parseInt(matchOs[1], 10) : null;
-          const chaveLiberacao = idos ? `os_${idos}` : `btn_${txt}`;
-
-          if (gcOsLiberadas.has(chaveLiberacao)) return;
-
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-
-          const osCache = idos ? obterOSDoCache(idos) : null;
-          const idcliente = osCache && (osCache.idcliente || (osCache.tbcliente && osCache.tbcliente.idcliente));
-
-          gcValidandoClique = true;
-          try {
-            const resultado = await validarLocalizacaoNaAberturaOS(
-              `${lastSupabaseUrl}/rest/v1/tbos${idos ? `?idos=eq.${idos}` : ''}`,
-              lastSupabaseHeaders,
-              { idos, idcliente }
-            );
-
-            gcOsLiberadas.add(chaveLiberacao);
-
-            if (resultado && resultado.observacao_os && idos) {
-              try {
-                await enviarOuEnfileirar(
-                  `${lastSupabaseUrl}/rest/v1/tbos?idos=eq.${idos}`,
-                  'PATCH',
-                  lastSupabaseHeaders,
-                  { observacao_os: resultado.observacao_os, _gps_validado: true },
-                  false
-                );
-              } catch (errFila) {}
-            }
-
-            setTimeout(() => {
-              dispararAberturaReal(btn, txt);
-              gcValidandoClique = false;
-            }, 80);
-          } catch (err) {
-            gcValidandoClique = false;
-            if (err && err.message) alert(err.message);
-          }
-        }, true);
-
         window.addEventListener('online', () => { updateBanner(); syncQueue(); });
         window.addEventListener('offline', updateBanner);
         window.addEventListener('load', () => { updateBanner(); syncQueue(); });
