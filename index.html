@@ -61,19 +61,39 @@
 
         function limparTexto(str) {
           if (!str || typeof str !== 'string') return str;
-          try { if (/[ÃÂ]/.test(str)) { const dec = decodeURIComponent(escape(str)); if (dec && !dec.includes('\uFFFD')) return dec; } } catch (e) {}
-          return str.replace(/TÃ©CNICO/g, 'TÉCNICO').replace(/tÃ©cnico/gi, 'técnico').replace(/responsÃ¡vel/gi, 'responsável')
-            .replace(/ServiÃ§o/g, 'Serviço').replace(/serviÃ§o/gi, 'serviço').replace(/programaÃ§Ã£o/gi, 'programação')
-            .replace(/orientaÃ§Ãµes/gi, 'orientações').replace(/Ãxrea/gi, 'Área').replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é')
-            .replace(/Ã­/g, 'í').replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã /g, 'à').replace(/Ã£/g, 'ã')
-            .replace(/Ãµ/g, 'õ').replace(/Ã§/g, 'ç').replace(/Ã¢/g, 'â').replace(/Ãª/g, 'ê').replace(/Ã´/g, 'ô')
-            .replace(/\bOcorrencia\b/gi, 'Ocorrência').replace(/\bAcao\b/gi, 'Ação').replace(/\bTomada\b/gi, 'Tomada')
-            .replace(/SOLICITADO CORRE(C|Ç)[AÃ]AO/gi, 'SOLICITADO CORREÇÃO')
-            .replace(/NÃO?O AUTORIZADO/gi, 'NÃO AUTORIZADO')
-            .replace(/CONS?UMIDA/g, 'CONSUMIDA')
-            .replace(/QU?EBRADA/g, 'QUEBRADA')
-            .replace(/VESTÃ?GIO/gi, 'VESTÍGIO');
+          let s = str;
+          try {
+            if (/[\u00c3\u00c2]/.test(s)) {
+              const dec = decodeURIComponent(escape(s));
+              if (dec && !dec.includes('\ufffd')) s = dec;
+            }
+          } catch (e) {}
+          return s
+            .replace(/T[\u00c3\u0083\ufffd]?[\u00a9\u0089\ufffd]CNICO/g, 'T\u00c9CNICO')
+            .replace(/t[\u00c3\u0083\ufffd]?[\u00a9\u0089\ufffd]cnico/gi, 't\u00e9cnico')
+            .replace(/respons[\u00c3\u0083\ufffd]?[\u00a1\ufffd]vel/gi, 'respons\u00e1vel')
+            .replace(/Servi[\u00c3\u0083\ufffd]?[\u00a7\ufffd]o/g, 'Servi\u00e7o')
+            .replace(/servi[\u00c3\u0083\ufffd]?[\u00a7\ufffd]o/gi, 'servi\u00e7o')
+            .replace(/programa[\u00c3\u0083\ufffd]?[\u00a7\ufffd][\u00c3\u0083\ufffd]?[\u00a3\ufffd]o/gi, 'programa\u00e7\u00e3o')
+            .replace(/orienta[\u00c3\u0083\ufffd]?[\u00a7\ufffd][\u00c3\u0083\ufffd]?[\u00b5\ufffd]es/gi, 'orienta\u00e7\u00f5es')
+            .replace(/[\u00c3\u0083\ufffd]rea/gi, '\u00c1rea')
+            .replace(/\bOcorrencia\b/gi, 'Ocorr\u00eancia')
+            .replace(/\bAcao\b/gi, 'A\u00e7\u00e3o')
+            .replace(/\bCamera\b/g, 'C\u00e2mera')
+            .replace(/SOLICITADO CORRE[\u00c3\u0083\u00c7C\ufffd]+AO/gi, 'SOLICITADO CORRE\u00c7\u00c3O')
+            .replace(/N[\u00c3\u0083\u00c3\ufffd]+O AUTORIZADO/gi, 'N\u00c3O AUTORIZADO')
+            .replace(/CONS[\u00c3\u0083\ufffd]?UMIDA/gi, 'CONSUMIDA')
+            .replace(/QU[\u00c3\u0083\ufffd]?EBRADA/gi, 'QUEBRADA')
+            .replace(/VEST[\u00c3\u0083\u00cdI\ufffd]+GIO/gi, 'VEST\u00cdGIO')
+            .replace(/Localiza[\u00c3\u0083\u00e7\ufffd]+[\u00c3\u0083\u00e3\ufffd]+o/gi, 'Localiza\u00e7\u00e3o')
+            .replace(/Observa[\u00c3\u0083\u00e7\ufffd]+[\u00c3\u0083\u00e3\ufffd]+o/gi, 'Observa\u00e7\u00e3o')
+            .replace(/Dist[\u00c3\u0083\u00e2\ufffd]+ncia/gi, 'Dist\u00e2ncia')
+            .replace(/N[\u00c3\u0083\u00e3\ufffd]+o foi poss[\u00c3\u0083\u00ed\ufffd]+vel/gi, 'N\u00e3o foi poss\u00edvel')
+            .replace(/obrigat[\u00c3\u0083\u00f3\ufffd]+ria/gi, 'obrigat\u00f3ria')
+            .replace(/pend[\u00c3\u0083\u00ea\ufffd]+ncia/gi, 'pend\u00eancia')
+            .replace(/\ufffd/g, '');
         }
+
         function normalizarSemAcento(txt) { return String(txt || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
 
         function identificarGrupoOcAt() {
@@ -149,14 +169,14 @@
           let node;
           while ((node = walker.nextNode())) {
             const val = node.nodeValue;
-            if (val && (/[ÃÂ]/.test(val) || /Ocorrencia|Acao|VEST...GIO|CORREA.*AO/i.test(val))) {
-              const fixed = limparTexto(val).replace(/\bCamera\b/g, 'Câmera');
+            if (val && (/[\u00c3\u00c2\ufffd]/.test(val) || /Ocorrencia|Acao|VEST.*GIO|CORRE.*AO|\bCamera\b/i.test(val))) {
+              const fixed = limparTexto(val);
               if (fixed !== val) node.nodeValue = fixed;
             }
           }
           document.querySelectorAll('input, textarea').forEach((campo) => {
-            if (campo.placeholder && /[ÃÂ]/.test(campo.placeholder)) campo.placeholder = limparTexto(campo.placeholder);
-            if (campo.value && /[ÃÂ]/.test(campo.value) && document.activeElement !== campo) {
+            if (campo.placeholder && /[\u00c3\u00c2\ufffd]/.test(campo.placeholder)) campo.placeholder = limparTexto(campo.placeholder);
+            if (campo.value && /[\u00c3\u00c2\ufffd]/.test(campo.value) && document.activeElement !== campo) {
               const fixedVal = limparTexto(campo.value);
               if (fixedVal !== campo.value) {
                 const proto = campo.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -168,11 +188,12 @@
           aplicarSelecaoUnicaOcAt();
           document.querySelectorAll('button[disabled], [aria-disabled="true"]').forEach((btn) => {
             const info = normalizarSemAcento((btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '') + ' ' + (typeof btn.className === 'string' ? btn.className : ''));
-            if (/ROTA|MAPA|GPS|LOCAL|PIN|LOCATION|EF4444|DC2626|RED|ROSE/i.test(info) || btn.querySelector('svg')) {
+            if (/\b(ROTA|MAPA|GPS|LOCAL|PIN|LOCATION)\b|EF4444|DC2626|RED|ROSE/i.test(info) || btn.querySelector('svg')) {
               btn.removeAttribute('disabled'); btn.setAttribute('aria-disabled', 'false'); btn.style.pointerEvents = 'auto'; btn.style.cursor = 'pointer';
             }
           });
         }, 350);
+
 
         let gcRegistrandoRota = false;
         async function capturarERegistrarRotaVazia(elementoOrigem) {
@@ -468,8 +489,6 @@
                 if (!navigator.onLine) return Promise.reject(err);
                 return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
               }
-            }
-
            const salvarNaFilaOffline = () => {
             const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
