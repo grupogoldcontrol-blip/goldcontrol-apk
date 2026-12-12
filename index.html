@@ -132,6 +132,16 @@
             throw new Error('Preencha a Ação das Armadilhas antes de fechar a ordem de serviço.');
           }
         }
+        setInterval(function () {
+          document.querySelectorAll('button, [role="button"], div, span').forEach((el) => {
+            const txt = (el.textContent || '').trim();
+            if (/^sincronizar pend[eê]ncias?$/i.test(txt)) {
+              const barra = el.closest('div[style*="fixed"], footer, section') || el.parentElement;
+              if (barra && barra !== document.body) barra.style.display = 'none';
+              el.style.display = 'none';
+            }
+          });
+        }, 500);
 
         setInterval(function () {
           if (!document.body) return;
@@ -403,7 +413,7 @@
             throw new Error(`Não foi possível obter o GPS na tentativa ${tentativas} de 5. Ative a localização e tente novamente.`);
           }
 
-          if (distancia <= RAIO_MAXIMO_METROS) { localStorage.removeItem(chave); return bodyObj; }
+          if (distancia <= RAIO_MAXIMO_METROS) { localStorage.removeItem(chave); bodyObj._ja_validado_local = true; return bodyObj; }
           if (tentativas < 5) throw new Error(`Você está a ${distancia} m do local cadastrado (limite 200 m). Aproxime-se e tente novamente (tentativa ${tentativas} de 5).`);
 
           const autorizacao = await solicitarAutorizacaoForaDoLocal(distancia, gps);
@@ -413,7 +423,7 @@
           const obsAnterior = bodyObj.observacao_os || (osCache && osCache.observacao_os) || '';
           bodyObj.observacao_os = obsAnterior ? `${obsAnterior}\n${registro}` : registro;
           if (idos) await enviarOuEnfileirar(`${baseUrl}/rest/v1/tbosanexo`, 'POST', reqHeaders, { idos, tipoanexo: 'FOTO', tipofoto: 'FORA_DO_LOCAL', nomeanexo: autorizacao.fotoNome, arquivo_url: autorizacao.fotoBase64, mime_type: autorizacao.fotoMime, tamanho_bytes: autorizacao.fotoTamanho, observacao: `${autorizacao.observacao} (${distancia} m - GPS: ${coordAtual})`, local: coordAtual, origem_registro: 'APP', status_sync: navigator.onLine ? 'SINCRONIZADO' : 'PENDENTE', data_upload: new Date().toISOString() }, true);
-          return bodyObj;
+          bodyObj._ja_validado_local = true; return bodyObj;
         }
 
         function updateBanner() {
@@ -445,10 +455,21 @@
               const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3;
               const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2);
               if (finalizacao) validarAcaoArmadilhasAntesFechar();
-              if (abertura && !parsed._gps_validado) { const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed); delete atualizado._gps_validado; currentBody = JSON.stringify(atualizado); init = Object.assign({}, init, { body: currentBody }); }
+                  if (abertura && !parsed._gps_validado && !parsed._ja_validado_local) {
+                const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed);
+                delete atualizado._gps_validado;
+                currentBody = JSON.stringify(atualizado);
+                init = Object.assign({}, init, { body: currentBody });
+              }
             }
-            catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
-          }
+            catch (err) {
+              if (err && err.message) {
+                alert(err.message);
+                if (!navigator.onLine) return Promise.reject(err);
+                return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+              }
+            }
+
            const salvarNaFilaOffline = () => {
             const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
             q.push({ url, init: { method, headers: serializableHeaders, body: currentBody }, timestamp: Date.now() });
