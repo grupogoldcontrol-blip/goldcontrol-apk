@@ -217,6 +217,81 @@
             document.getElementById('gc-fora-confirmar').onclick = () => { const texto = (obs.value || '').trim(); if (!fotoBase64) { erro.textContent = 'Tire uma foto obrigatória antes de continuar.'; erro.style.display = 'block'; return; } if (!texto || texto === 'Fora do local -' || texto === 'Fora do local') { erro.textContent = 'Complete a observação de fora do local.'; erro.style.display = 'block'; return; } const observacao = texto.toLowerCase().startsWith('fora do local') ? texto : 'Fora do local - ' + texto; overlay.remove(); resolve({ observacao, fotoBase64, fotoNome, fotoMime, fotoTamanho, gpsAtual }); };
           });
         }
+               // Agrupador de pares de fotos (Antes e Depois na mesma linha)
+        const gcParesFotosPendentes = new Map();
+
+        async function processarEnvioAnexoUnificado(url, method, serializableHeaders, currentBody) {
+          let payload;
+          try {
+            payload = JSON.parse(currentBody);
+          } catch (e) {
+            return null;
+          }
+
+          const item = Array.isArray(payload) ? payload[0] : payload;
+          if (!item || !item.nomeanexo) return null;
+
+          const nome = String(item.nomeanexo);
+          // Verifica se o nome segue o padrão "...-par-X-antes..." ou "...-par-X-depois..."
+          const matchPar = nome.match(/^(.*?-par-\d+)-(antes|depois)(\.[a-z0-9]+)$/i);
+          if (!matchPar) return null;
+
+          const prefixoPar = `${item.idos || 'os'}_${matchPar[1].toLowerCase()}`;
+          const lado = matchPar[2].toLowerCase(); // 'antes' ou 'depois'
+          const ext = matchPar[3];
+
+          if (lado === 'antes') {
+            // Guarda a foto "Antes" e aguarda 3 segundos pela foto "Depois"
+            return new Promise((resolve) => {
+              const timer = setTimeout(async () => {
+                gcParesFotosPendentes.delete(prefixoPar);
+                const resp = await originalFetch(url, {
+                  method,
+                  headers: serializableHeaders,
+                  body: JSON.stringify(Array.isArray(payload) ? [item] : item)
+                });
+                resolve(resp);
+              }, 3000);
+
+              gcParesFotosPendentes.set(prefixoPar, { itemAntes: item, timer, resolve });
+            });
+          }
+
+          if (lado === 'depois') {
+            const pendente = gcParesFotosPendentes.get(prefixoPar);
+            if (pendente) {
+              clearTimeout(pendente.timer);
+              gcParesFotosPendentes.delete(prefixoPar);
+
+              // Unifica os dois registros em um único objeto com Antes e Depois juntos
+              const registroUnificado = Object.assign({}, pendente.itemAntes, {
+                nomeanexo: `FOTO ${matchPar[1]}${ext}`,
+                arquivo_url: pendente.itemAntes.arquivo_url,
+                arquivo_url_depois: item.arquivo_url,
+                imagem_antes: pendente.itemAntes.arquivo_url,
+                imagem_depois: item.arquivo_url,
+                observacao: item.observacao || pendente.itemAntes.observacao || ''
+              });
+
+              const respUnificada = await originalFetch(url, {
+                method,
+                headers: serializableHeaders,
+                body: JSON.stringify(Array.isArray(payload) ? [registroUnificado] : registroUnificado)
+              });
+
+              // Libera a primeira chamada que estava aguardando
+              pendente.resolve(new Response(JSON.stringify([registroUnificado]), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json; charset=utf-8' }
+              }));
+
+              return respUnificada;
+            }
+          }
+
+          return null;
+        }
+
         async function validarLocalizacaoNaAberturaOS(url, headers, bodyObj) {
           const baseMatch = url.match(/^(https:\/\/[^/]+\.supabase\.co)/i);
           const baseUrl = baseMatch ? baseMatch[1] : lastSupabaseUrl;
@@ -278,6 +353,11 @@
             return new Response(localStorage.getItem(key) || '[]', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
           }
           let currentBody = init.body || null;
+                    if (method === 'POST' && url.includes('/rest/v1/tbosanexo') && typeof currentBody === 'string') {
+            const respostaPar = await processarEnvioAnexoUnificado(url, method, serializableHeaders, currentBody);
+            if (respostaPar) return respostaPar;
+          }
+
           if ((method === 'PATCH' || method === 'POST') && url.includes('/rest/v1/tbos') && !url.includes('/rest/v1/tbosanexo') && typeof currentBody === 'string') {
             try { const parsed = JSON.parse(currentBody); const finalizacao = Boolean(parsed.datahora_fim) || parsed.situacaoos === 3; const abertura = !finalizacao && (Boolean(parsed.datahora_inicio) || parsed.situacaoos === 2); if (abertura && !parsed._gps_validado) { const atualizado = await validarLocalizacaoNaAberturaOS(url, serializableHeaders, parsed); delete atualizado._gps_validado; currentBody = JSON.stringify(atualizado); init = Object.assign({}, init, { body: currentBody }); } }
             catch (err) { if (err && err.message) { alert(err.message); return new Response(JSON.stringify({ message: err.message }), { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }); } }
