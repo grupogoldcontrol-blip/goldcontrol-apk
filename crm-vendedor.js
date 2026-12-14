@@ -548,24 +548,26 @@
     const listaEl = document.getElementById('crm-neg-lista-servicos');
     if (!listaEl) return;
 
-    if (!document.getElementById('gc-lista-servicos')) {
-      const dl = document.createElement('datalist');
+    let dl = document.getElementById('gc-lista-servicos');
+    if (!dl) {
+      dl = document.createElement('datalist');
       dl.id = 'gc-lista-servicos';
-      dl.innerHTML = (dadosCRM.servicos || []).map((s) =>
-        '<option value="' + s.descricao.replace(/"/g, '&quot;') + '"></option>'
-      ).join('');
       document.body.appendChild(dl);
     }
+    dl.innerHTML = (dadosCRM.servicos || []).map((s) =>
+      '<option value="' + s.descricao.replace(/"/g, '&quot;') + '"></option>'
+    ).join('');
 
     const row = document.createElement('div');
     row.className = 'crm-serv-row';
     row.style.cssText = 'display:flex;gap:6px;margin-bottom:6px;align-items:center;';
     row.innerHTML =
-      '<input list="gc-lista-servicos" class="crm-serv-desc" oninput="window.gcAoEscolherServicoCRM(this)" placeholder="Digite ou busque o serviço Gold Control..." autocomplete="off" style="flex:2;min-width:0;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' +
+      '<input list="gc-lista-servicos" class="crm-serv-desc" oninput="window.gcAoEscolherServicoCRM(this)" onchange="window.gcAoEscolherServicoCRM(this)" placeholder="Selecione ou digite o serviço Gold Control..." autocomplete="off" style="flex:2;min-width:0;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' +
       '<input type="number" step="0.01" placeholder="R$ 0,00" oninput="window.gcRecalcularTotalPropostaCRM()" class="crm-serv-val" style="width:92px;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;text-align:right;">' +
       '<button type="button" onclick="this.parentElement.remove();window.gcRecalcularTotalPropostaCRM();" style="background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:8px;font-weight:bold;font-size:12px;">✕</button>';
     listaEl.appendChild(row);
   };
+
 
   window.gcAoEscolherServicoCRM = (inpDesc) => {
     const texto = String(inpDesc.value || '').trim().toLowerCase();
