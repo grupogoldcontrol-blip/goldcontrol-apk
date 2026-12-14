@@ -281,7 +281,10 @@
   window.gcMudarEtapaFunil = (et) => { etapaFunilAtiva = et; renderizarCRM(); };
   window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
 
-  window.gcConcluirTarefa = async (idtarefa, idcliente) => {
+   window.gcConcluirTarefa = async (idtarefa, idcliente) => {
+    const acao = prompt('Qual foi a ação tomada / resultado deste contato?');
+    if (acao === null) return;
+
     let gpsStr = '';
     try {
       const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 6000 }));
@@ -289,10 +292,28 @@
       const cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
       if (cli && !cli.rota_mapa) await apiPatch('tbcliente', `idcliente=eq.${idcliente}`, { rota_mapa: gpsStr });
     } catch (e) {}
-    await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, { concluida: true, data_conclusao: new Date().toISOString(), gps_checkin: gpsStr });
-    await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'VISITA', comentario: `Visita finalizada ${gpsStr ? '(GPS: ' + gpsStr + ')' : ''}` });
+
+    const tar = dadosCRM.tarefas.find((t) => t.idtarefa === idtarefa);
+    const obsAtual = (tar && tar.descricao) ? tar.descricao + ' | ' : '';
+    const novaDescricao = obsAtual + 'Ação: ' + (acao.trim() || 'Concluída sem observação');
+
+    await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, {
+      concluida: true,
+      data_conclusao: new Date().toISOString(),
+      gps_checkin: gpsStr,
+      descricao: novaDescricao
+    });
+
+    await apiPost('tbcrm_historico', {
+      idcliente,
+      idvendedor: vendedorAtual.idtecnico,
+      tipo: 'VISITA',
+      comentario: 'Tarefa finalizada: ' + (acao.trim() || 'Sem observação') + (gpsStr ? ` (GPS: ${gpsStr})` : '')
+    });
+
     carregarDadosCRM();
   };
+
 
   window.gcAprovarPropostaSGAE = async (idnegocio) => {
     const neg = dadosCRM.negocios.find((n) => n.idnegocio === idnegocio);
@@ -327,13 +348,46 @@
     if (area) area.innerHTML = '';
   };
 
-  window.gcAutoBuscarCNPJ = (valor) => {
+   window.gcVerificarClienteExistente = async (docLimpo) => {
+    if (!docLimpo || (docLimpo.length !== 11 && docLimpo.length !== 14)) return null;
+
+    let achado = dadosCRM.clientes.find((c) => String(c.cpfcnpj || '').replace(/\D/g, '') === docLimpo);
+
+    if (!achado) {
+      const mascarado = docLimpo.length === 14
+        ? docLimpo.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+        : docLimpo.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+      const res = await apiGet('tbcliente?or=(cpfcnpj.eq.' + docLimpo + ',cpfcnpj.eq.' + mascarado + ')&limit=1');
+      if (Array.isArray(res) && res[0]) achado = res[0];
+    }
+
+    return achado || null;
+  };
+
+  window.gcAutoBuscarCNPJ = async (valor) => {
     const limpo = String(valor || '').replace(/\D/g, '');
-    if (limpo.length === 14 && limpo !== ultimoCnpjConsultado) {
+    const statusEl = document.getElementById('crm-cnpj-status');
+
+    if ((limpo.length === 11 || limpo.length === 14) && limpo !== ultimoCnpjConsultado) {
       ultimoCnpjConsultado = limpo;
-      window.gcConsultarCNPJManual();
+      const existente = await window.gcVerificarClienteExistente(limpo);
+
+      if (existente) {
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          statusEl.style.color = '#b45309';
+          statusEl.innerHTML = '⚠️ <strong>Cliente já cadastrado:</strong> ' + (existente.fantasia || existente.nome) +
+            ' <button type="button" onclick="window.gcAbrirModalCRM(\'negocio\', ' + existente.idcliente + ')" style="margin-left:6px;padding:3px 8px;border-radius:6px;border:0;background:#15803d;color:#fff;font-size:11px;font-weight:bold;">+ Criar Proposta</button>';
+        }
+        return;
+      }
+
+      if (limpo.length === 14) {
+        window.gcConsultarCNPJManual();
+      }
     }
   };
+
 
   window.gcConsultarCNPJManual = async () => {
     const docInput = document.getElementById('crm-cli-doc');
@@ -440,10 +494,13 @@
             '<select id="crm-neg-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
             '<input id="crm-neg-tit" placeholder="Título (ex.: Desinsetização + 1 Caixa d\'água)" style="' + inpStyle + '">' +
             '<input id="crm-neg-val" type="number" step="0.01" placeholder="Valor da Proposta (R$)" style="' + inpStyle + '">' +
-            '<select id="crm-neg-etapa" style="' + inpStyle + 'margin-bottom:12px;">' +
+                      '<select id="crm-neg-etapa" style="' + inpStyle + 'margin-bottom:12px;">' +
               '<option value="CONTATO">Etapa: Contato</option>' +
-              '<option value="PROPOSTA" selected>Etapa: Envio de Proposta</option>' +
+              '<option value="PROPOSTA" selected>Etapa: Proposta</option>' +
+              '<option value="GANHO">Etapa: Ganho</option>' +
+              '<option value="PERDIDO">Etapa: Perdido</option>' +
             '</select>' +
+
             '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
               btnCancel +
               '<button type="button" onclick="window.gcSalvarNegocioCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar Proposta</button>' +
@@ -490,6 +547,15 @@
     if (!nome) return alert('Informe o Nome / Razão Social.');
     const fantasia = document.getElementById('crm-cli-fantasia').value.trim() || nome;
     const cpfcnpj = document.getElementById('crm-cli-doc').value.trim();
+        const docLimpo = cpfcnpj.replace(/\D/g, '');
+    if (docLimpo.length === 11 || docLimpo.length === 14) {
+      const existente = await window.gcVerificarClienteExistente(docLimpo);
+      if (existente) {
+        alert('Este CPF/CNPJ já está cadastrado no SGAE para: ' + (existente.fantasia || existente.nome));
+        return;
+      }
+    }
+
     const telefone = document.getElementById('crm-cli-tel').value.trim();
     const endereco = document.getElementById('crm-cli-end').value.trim();
     const cidade = document.getElementById('crm-cli-cid').value.trim();
@@ -520,19 +586,41 @@
     }
   };
 
-  window.gcSalvarNegocioCRM = async () => {
+   window.gcSalvarNegocioCRM = async () => {
     const idcliente = parseInt(document.getElementById('crm-neg-cli').value, 10);
     const titulo = document.getElementById('crm-neg-tit').value.trim();
     const valor_estimado = parseFloat(document.getElementById('crm-neg-val').value) || 0;
     const etapa = document.getElementById('crm-neg-etapa').value;
     if (!titulo) return alert('Informe o título da proposta.');
-    await apiPost('tbcrm_negocio', { idempresa: vendedorAtual.idempresa || 1, idcliente, idvendedor: vendedorAtual.idtecnico, titulo, valor_estimado, etapa });
-    await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'PROPOSTA', comentario: 'Nova proposta cadastrada: ' + titulo + ' (' + moeda(valor_estimado) + ')' });
+
+    const criado = await apiPost('tbcrm_negocio', {
+      idempresa: vendedorAtual.idempresa || 1,
+      idcliente,
+      idvendedor: vendedorAtual.idtecnico,
+      titulo,
+      valor_estimado,
+      etapa: etapa === 'GANHO' ? 'PROPOSTA' : etapa
+    });
+
+    await apiPost('tbcrm_historico', {
+      idcliente,
+      idvendedor: vendedorAtual.idtecnico,
+      tipo: 'PROPOSTA',
+      comentario: 'Nova proposta cadastrada: ' + titulo + ' (' + moeda(valor_estimado) + ') - Etapa: ' + etapa
+    });
+
     window.gcFecharModalCRM();
     abaAtiva = 'negocios';
     etapaFunilAtiva = etapa;
+
+    if (etapa === 'GANHO' && Array.isArray(criado) && criado[0]) {
+      dadosCRM.negocios.unshift(criado[0]);
+      return window.gcAprovarPropostaSGAE(criado[0].idnegocio);
+    }
+
     carregarDadosCRM();
   };
+
 
   window.gcSalvarTarefaCRM = async () => {
     const idcliente = parseInt(document.getElementById('crm-tar-cli').value, 10);
