@@ -99,14 +99,10 @@
       }
     } catch (e) {}
   }
-
-  }
-
   const timerVerificacao = setInterval(() => {
-    if (vendedorAtual) { clearInterval(timerVerificacao); return; }
+   if (usuarioLogado) { clearInterval(timerVerificacao); return; }
     verificarSessaoVendedorAtiva();
   }, 2000);
-
   function apiHeaders(prefer = 'return=representation') {
     return Object.assign({ 'Content-Type': 'application/json', 'Prefer': prefer }, sbHeaders);
   }
