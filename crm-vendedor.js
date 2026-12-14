@@ -14,6 +14,7 @@
     if (url.includes('supabase.co') && init.headers) {
       if (init.headers instanceof Headers) init.headers.forEach((v, k) => { sbHeaders[k] = v; });
       else Object.assign(sbHeaders, init.headers);
+      try { localStorage.setItem('gc_sb_headers_cache', JSON.stringify(sbHeaders)); } catch (e) {}
     }
     const resp = await origFetch(input, init);
     if (url.includes('/rest/v1/tbtecnico') && resp.ok) {
@@ -21,16 +22,43 @@
         const clone = resp.clone();
         const data = await clone.json();
         const lista = Array.isArray(data) ? data : [data];
-        const vend = lista.find((u) => u && u.eh_vendedor === true);
-        if (vend) {
-          vendedorAtual = vend;
-          localStorage.setItem('gc_vendedor_sessao', JSON.stringify(vend));
+        if (lista.length === 1 && lista[0].eh_vendedor === true) {
+          vendedorAtual = lista[0];
+          localStorage.setItem('gc_vendedor_sessao', JSON.stringify(vendedorAtual));
           setTimeout(iniciarModuloVendedor, 150);
         }
       } catch (e) {}
     }
     return resp;
   };
+
+  async function verificarSessaoVendedorAtiva() {
+    if (vendedorAtual) return;
+    if (!sbHeaders.apikey) {
+      try { Object.assign(sbHeaders, JSON.parse(localStorage.getItem('gc_sb_headers_cache') || '{}')); } catch (e) {}
+    }
+    const textoTela = (document.body && document.body.innerText) || '';
+    if (!textoTela || !sbHeaders.apikey) return;
+
+    try {
+      const r = await origFetch(`${SUPABASE_URL}/rest/v1/tbtecnico?eh_vendedor=eq.true&select=*`, {
+        method: 'GET',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, sbHeaders)
+      });
+      if (r.ok) {
+        const vendedores = await r.json();
+        const achado = Array.isArray(vendedores) && vendedores.find((v) => v.nome && textoTela.includes(v.nome.trim()));
+        if (achado) {
+          vendedorAtual = achado;
+          localStorage.setItem('gc_vendedor_sessao', JSON.stringify(achado));
+          iniciarModuloVendedor();
+        }
+      }
+    } catch (e) {}
+  }
+
+  setInterval(verificarSessaoVendedorAtiva, 1500);
+
 
   function apiHeaders(prefer = 'return=representation') {
     return Object.assign({ 'Content-Type': 'application/json', 'Prefer': prefer }, sbHeaders);
