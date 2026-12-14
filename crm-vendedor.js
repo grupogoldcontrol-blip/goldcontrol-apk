@@ -1,6 +1,11 @@
 (function () {
   const SUPABASE_URL = 'https://supabase.co';
-  let sbHeaders = {};
+  const SUPABASE_ANON_KEY = 'sb_publishable_85q3d3xKsQbLtcow9Wp4mQ_rKHLbI8M';
+
+  let sbHeaders = {
+    'apikey': SUPABASE_ANON_KEY,
+    'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+  };
   let vendedorAtual = null;
   let abaAtiva = 'inicio';
   let etapaFunilAtiva = 'CONTATO';
@@ -14,23 +19,10 @@
     if (url.includes('supabase.co') && init.headers) {
       if (init.headers instanceof Headers) init.headers.forEach((v, k) => { sbHeaders[k] = v; });
       else Object.assign(sbHeaders, init.headers);
-      try { localStorage.setItem('gc_sb_headers_cache', JSON.stringify(sbHeaders)); } catch (e) {}
     }
-    const resp = await origFetch(input, init);
-    if (url.includes('/rest/v1/tbtecnico') && resp.ok) {
-      try {
-        const clone = resp.clone();
-        const data = await clone.json();
-        const lista = Array.isArray(data) ? data : [data];
-        if (lista.length === 1 && lista[0].eh_vendedor === true) {
-          vendedorAtual = lista[0];
-          localStorage.setItem('gc_vendedor_sessao', JSON.stringify(vendedorAtual));
-          setTimeout(iniciarModuloVendedor, 150);
-        }
-      } catch (e) {}
-    }
-    return resp;
+    return origFetch(input, init);
   };
+
 
   async function verificarSessaoVendedorAtiva() {
     if (vendedorAtual) return;
