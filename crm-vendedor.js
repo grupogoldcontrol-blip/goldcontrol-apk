@@ -548,24 +548,46 @@
     const listaEl = document.getElementById('crm-neg-lista-servicos');
     if (!listaEl) return;
 
-    let dl = document.getElementById('gc-lista-servicos');
-    if (!dl) {
-      dl = document.createElement('datalist');
-      dl.id = 'gc-lista-servicos';
-      document.body.appendChild(dl);
-    }
-    dl.innerHTML = (dadosCRM.servicos || []).map((s) =>
-      '<option value="' + s.descricao.replace(/"/g, '&quot;') + '"></option>'
-    ).join('');
-
     const row = document.createElement('div');
     row.className = 'crm-serv-row';
-    row.style.cssText = 'display:flex;gap:6px;margin-bottom:6px;align-items:center;';
+    row.style.cssText = 'position:relative;display:flex;gap:6px;margin-bottom:6px;align-items:center;';
     row.innerHTML =
-      '<input list="gc-lista-servicos" class="crm-serv-desc" oninput="window.gcAoEscolherServicoCRM(this)" onchange="window.gcAoEscolherServicoCRM(this)" placeholder="Selecione ou digite o serviço Gold Control..." autocomplete="off" style="flex:2;min-width:0;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' +
+      '<div style="position:relative;flex:2;min-width:0;">' +
+        '<input class="crm-serv-desc" onfocus="window.gcFiltrarListaServicoCRM(this)" oninput="window.gcFiltrarListaServicoCRM(this)" onblur="setTimeout(()=>{const d=this.nextElementSibling;if(d)d.style.display=\'none\';},220)" placeholder="Toque ou digite o serviço Gold Control..." autocomplete="off" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' +
+        '<div class="crm-serv-drop" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:99999;background:#fff;border:1px solid #15803d;border-radius:8px;max-height:170px;overflow-y:auto;box-shadow:0 6px 16px rgba(0,0,0,.22);"></div>' +
+      '</div>' +
       '<input type="number" step="0.01" placeholder="R$ 0,00" oninput="window.gcRecalcularTotalPropostaCRM()" class="crm-serv-val" style="width:92px;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;text-align:right;">' +
       '<button type="button" onclick="this.parentElement.remove();window.gcRecalcularTotalPropostaCRM();" style="background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:8px;font-weight:bold;font-size:12px;">✕</button>';
     listaEl.appendChild(row);
+  };
+
+  window.gcFiltrarListaServicoCRM = (inp) => {
+    const drop = inp.nextElementSibling;
+    if (!drop) return;
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const termo = norm(inp.value);
+    const servs = (dadosCRM.servicos || []).filter((s) => !termo || norm(s.descricao).includes(termo));
+
+    drop.innerHTML = servs.length
+      ? servs.map((s) => {
+          const val = Number(s.valor_sugerido || 0);
+          const descEsc = s.descricao.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          return `<div onmousedown="window.gcSelecionarServicoDropCRM(this, '${descEsc}', ${val})" style="padding:8px 10px;border-bottom:1px solid #f3f4f6;font-size:12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;"><span>${s.descricao}</span><strong style="color:#15803d;margin-left:6px;">${val > 0 ? moeda(val) : ''}</strong></div>`;
+        }).join('')
+      : '<div style="padding:8px;font-size:11px;color:#6b7280;">Nenhum serviço encontrado</div>';
+
+    drop.style.display = 'block';
+    window.gcRecalcularTotalPropostaCRM();
+  };
+
+  window.gcSelecionarServicoDropCRM = (itemEl, desc, val) => {
+    const wrap = itemEl.parentElement.parentElement;
+    const inpDesc = wrap.querySelector('.crm-serv-desc');
+    const inpVal = wrap.parentElement.querySelector('.crm-serv-val');
+    if (inpDesc) inpDesc.value = desc;
+    if (inpVal && val > 0) inpVal.value = Number(val).toFixed(2);
+    itemEl.parentElement.style.display = 'none';
+    window.gcRecalcularTotalPropostaCRM();
   };
 
 
