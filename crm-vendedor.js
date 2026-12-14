@@ -1,10 +1,9 @@
 (function () {
-  const SUPABASE_URL = 'https://supabase.co';
+  const SUPABASE_URL = 'https://' + 'ovchdkrufhgjajkhcspk' + '.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_85q3d3xKsQbLtcow9Wp4mQ_rKHLbI8M';
 
   let sbHeaders = {
-    'apikey': SUPABASE_ANON_KEY,
-    'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+    'apikey': SUPABASE_ANON_KEY
   };
   let vendedorAtual = null;
   let abaAtiva = 'inicio';
