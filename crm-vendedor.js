@@ -27,12 +27,45 @@
     return origFetch(input, init);
   };
 
+  let usuarioLogado = null;
+
+  function criarBotaoAlternarModulo() {
+    if (document.getElementById('gc-btn-ir-crm')) return;
+    const btn = document.createElement('button');
+    btn.id = 'gc-btn-ir-crm';
+    btn.innerHTML = '💼 CRM Vendas';
+    btn.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:99980;background:#1e3a8a;color:#fff;border:0;border-radius:50px;padding:10px 16px;font-size:13px;font-weight:bold;box-shadow:0 4px 12px rgba(0,0,0,.25);cursor:pointer;';
+    btn.onclick = () => window.gcAlternarModoSistema('CRM');
+    document.body.appendChild(btn);
+  }
+
+  window.gcAlternarModoSistema = (destino) => {
+    const root = document.getElementById('gc-crm-root');
+    if (destino === 'TECNICO') {
+      if (root) root.style.display = 'none';
+      return;
+    }
+
+    if (destino === 'CRM') {
+      if (!usuarioLogado || usuarioLogado.eh_vendedor !== true) {
+        alert('Acesso restrito: seu cadastro é apenas Técnico Operacional e não possui permissão para o CRM de Vendas.');
+        return;
+      }
+      vendedorAtual = usuarioLogado;
+      if (!root) {
+        iniciarModuloVendedor();
+      } else {
+        root.style.display = 'flex';
+        carregarDadosCRM();
+      }
+    }
+  };
+
   async function verificarSessaoVendedorAtiva() {
-    if (vendedorAtual || !document.body) return;
+    if (usuarioLogado || !document.body) return;
     const textoTela = (document.body.innerText || '').toUpperCase();
     if (!textoTela) return;
 
-    // Tenta recuperar o token da sessão do Supabase salva no navegador
     try {
       const salvo = JSON.parse(localStorage.getItem('gc_sb_headers_ok') || '{}');
       if (salvo.apikey) Object.assign(sbHeaders, salvo);
@@ -48,19 +81,25 @@
     } catch (e) {}
 
     try {
-      const r = await origFetch(`${SUPABASE_URL}/rest/v1/tbtecnico?eh_vendedor=eq.true&select=*`, {
+      const r = await origFetch(`${SUPABASE_URL}/rest/v1/tbtecnico?select=*`, {
         method: 'GET',
         headers: sbHeaders
       });
       if (r.ok) {
-        const vendedores = await r.json();
-        const achado = Array.isArray(vendedores) && vendedores.find((v) => v.nome && textoTela.includes(v.nome.trim().toUpperCase()));
+        const lista = await r.json();
+        const achado = Array.isArray(lista) && lista.find((v) => v.nome && textoTela.includes(v.nome.trim().toUpperCase()));
         if (achado) {
-          vendedorAtual = achado;
-          iniciarModuloVendedor();
+          usuarioLogado = achado;
+          criarBotaoAlternarModulo();
+          if (achado.eh_vendedor === true) {
+            vendedorAtual = achado;
+            iniciarModuloVendedor();
+          }
         }
       }
     } catch (e) {}
+  }
+
   }
 
   const timerVerificacao = setInterval(() => {
@@ -262,7 +301,11 @@
           <div style="font-weight:bold;font-size:16px;">Gold Control CRM</div>
           <div style="font-size:11px;opacity:.9;">Vendedor: ${vendedorAtual.nome}</div>
         </div>
-        <button onclick="carregarDadosCRM()" style="background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;">Atualizar</button>
+               <div style="display:flex;gap:6px;">
+          <button onclick="window.gcAlternarModoSistema('TECNICO')" style="background:#1e3a8a;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:bold;">🔧 Técnico</button>
+          <button onclick="carregarDadosCRM()" style="background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;">Atualizar</button>
+        </div>
+
       </div>
       <div style="flex:1;overflow-y:auto;padding-bottom:75px;">${conteudo}</div>
       <div style="position:fixed;bottom:0;left:0;right:0;height:62px;background:#fff;border-top:1px solid #e5e7eb;display:grid;grid-template-columns:1fr 1fr 56px 1fr 1fr;align-items:center;text-align:center;">
@@ -387,6 +430,15 @@
       }
     }
   };
+  window.gcObterIdClientePorTexto = (texto) => {
+    const limpo = String(texto || '').trim().toLowerCase();
+    if (!limpo) return null;
+    const achado = dadosCRM.clientes.find((c) => {
+      const rotulo = ((c.fantasia || c.nome) + (c.cpfcnpj ? ' - ' + c.cpfcnpj : '')).toLowerCase();
+      return rotulo === limpo || (c.fantasia || '').toLowerCase() === limpo || (c.nome || '').toLowerCase() === limpo;
+    });
+    return achado ? parseInt(achado.idcliente, 10) : null;
+  };
 
 
   window.gcConsultarCNPJManual = async () => {
@@ -439,10 +491,15 @@
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
 
-    const optsClientes = dadosCRM.clientes.map((c) => {
-      const sel = String(c.idcliente) === String(idclientePre) ? 'selected' : '';
-      return '<option value="' + c.idcliente + '" ' + sel + '>' + (c.fantasia || c.nome) + '</option>';
-    }).join('');
+        const cliPre = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idclientePre));
+    const valorPre = cliPre ? ((cliPre.fantasia || cliPre.nome) + (cliPre.cpfcnpj ? ' - ' + cliPre.cpfcnpj : '')) : '';
+    const datalistClientes = '<datalist id="gc-lista-clientes">' +
+      dadosCRM.clientes.map((c) => {
+        const label = (c.fantasia || c.nome) + (c.cpfcnpj ? ' - ' + c.cpfcnpj : '');
+        return '<option value="' + label.replace(/"/g, '&quot;') + '"></option>';
+      }).join('') +
+    '</datalist>';
+
 
     const overlayStyle = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;';
     const boxStyle = 'background:#fff;border-radius:12px;padding:18px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto;';
@@ -491,7 +548,9 @@
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
           '<div style="' + boxStyle + '">' +
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Proposta / Negócio</strong>' +
-            '<select id="crm-neg-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
+                      datalistClientes +
+            '<input id="crm-neg-cli" list="gc-lista-clientes" value="' + valorPre.replace(/"/g, '&quot;') + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
+
             '<input id="crm-neg-tit" placeholder="Título (ex.: Desinsetização + 1 Caixa d\'água)" style="' + inpStyle + '">' +
             '<input id="crm-neg-val" type="number" step="0.01" placeholder="Valor da Proposta (R$)" style="' + inpStyle + '">' +
                       '<select id="crm-neg-etapa" style="' + inpStyle + 'margin-bottom:12px;">' +
@@ -531,7 +590,9 @@
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
           '<div style="' + boxStyle + '">' +
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Inserir Nota no Histórico</strong>' +
-            '<select id="crm-not-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
+                    datalistClientes +
+         '<input id="crm-not-cli" list="gc-lista-clientes" value="' + valorPre.replace(/"/g, '&quot;') + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
+
             '<textarea id="crm-not-txt" rows="3" placeholder="Escreva a observação..." style="' + inpStyle + 'margin-bottom:12px;"></textarea>' +
             '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
               btnCancel +
@@ -587,7 +648,9 @@
   };
 
    window.gcSalvarNegocioCRM = async () => {
-    const idcliente = parseInt(document.getElementById('crm-neg-cli').value, 10);
+       const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-neg-cli').value);
+    if (!idcliente) return alert('Selecione um cliente válido da lista.');
+
     const titulo = document.getElementById('crm-neg-tit').value.trim();
     const valor_estimado = parseFloat(document.getElementById('crm-neg-val').value) || 0;
     const etapa = document.getElementById('crm-neg-etapa').value;
@@ -623,7 +686,9 @@
 
 
   window.gcSalvarTarefaCRM = async () => {
-    const idcliente = parseInt(document.getElementById('crm-tar-cli').value, 10);
+        const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-tar-cli').value);
+    if (!idcliente) return alert('Selecione um cliente válido da lista.');
+
     const tipo = document.getElementById('crm-tar-tipo').value;
     const data_agendamento = new Date(document.getElementById('crm-tar-data').value).toISOString();
     const descricao = document.getElementById('crm-tar-desc').value.trim();
@@ -634,7 +699,9 @@
   };
 
   window.gcSalvarNotaCRM = async () => {
-    const idcliente = parseInt(document.getElementById('crm-not-cli').value, 10);
+        const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-not-cli').value);
+    if (!idcliente) return alert('Selecione um cliente válido da lista.');
+
     const comentario = document.getElementById('crm-not-txt').value.trim();
     if (!comentario) return alert('Escreva o comentário.');
     await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'NOTA', comentario });
