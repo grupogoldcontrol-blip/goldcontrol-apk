@@ -145,15 +145,23 @@
 
   async function carregarDadosCRM() {
     if (!vendedorAtual) return;
-    const [clientes, negocios, tarefas, historico] = await Promise.all([
+    const [clientes, negocios, tarefas, historico, servicos] = await Promise.all([
       apiGet('tbcliente?select=idcliente,nome,fantasia,cpfcnpj,email,telefone,endereco,bairro,cidade,rota_mapa&order=nome.asc&limit=300'),
       apiGet(`tbcrm_negocio?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc`),
       apiGet(`tbcrm_tarefa?idvendedor=eq.${vendedorAtual.idtecnico}&order=data_agendamento.asc`),
-      apiGet(`tbcrm_historico?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc&limit=20`)
+      apiGet(`tbcrm_historico?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc&limit=20`),
+      apiGet('tbmodoaplicacao?ativo=eq.true&select=*&order=descricao.asc')
     ]);
-    dadosCRM = { clientes: clientes || [], negocios: negocios || [], tarefas: tarefas || [], historico: historico || [] };
+    dadosCRM = {
+      clientes: clientes || [],
+      negocios: negocios || [],
+      tarefas: tarefas || [],
+      historico: historico || [],
+      servicos: servicos || []
+    };
     renderizarCRM();
   }
+
   window.carregarDadosCRM = carregarDadosCRM;
 
   function iniciarModuloVendedor() {
@@ -482,6 +490,66 @@
       }
     }
   };
+    window.gcAdicionarLinhaServicoCRM = () => {
+    const listaEl = document.getElementById('crm-neg-lista-servicos');
+    if (!listaEl) return;
+
+    const optsServ = '<option value="">-- Selecione o serviço SGAE --</option>' +
+      (dadosCRM.servicos || []).map((s) => {
+        const val = Number(s.valor_sugerido || 0).toFixed(2);
+        return '<option value="' + s.descricao.replace(/"/g, '&quot;') + '" data-valor="' + val + '">' + s.descricao + '</option>';
+      }).join('');
+
+    const row = document.createElement('div');
+    row.className = 'crm-serv-row';
+    row.style.cssText = 'display:flex;gap:6px;margin-bottom:6px;align-items:center;';
+    row.innerHTML =
+      '<select onchange="window.gcAoEscolherServicoCRM(this)" style="flex:2;min-width:0;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' + optsServ + '</select>' +
+      '<input type="number" step="0.01" placeholder="R$ 0,00" oninput="window.gcRecalcularTotalPropostaCRM()" class="crm-serv-val" style="width:92px;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;text-align:right;">' +
+      '<button type="button" onclick="this.parentElement.remove();window.gcRecalcularTotalPropostaCRM();" style="background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:8px;font-weight:bold;font-size:12px;">✕</button>';
+    listaEl.appendChild(row);
+  };
+
+  window.gcAoEscolherServicoCRM = (sel) => {
+    const opt = sel.options[sel.selectedIndex];
+    const valSugerido = opt ? parseFloat(opt.getAttribute('data-valor') || '0') : 0;
+    const inpVal = sel.parentElement.querySelector('.crm-serv-val');
+    if (inpVal && valSugerido > 0) {
+      inpVal.value = valSugerido.toFixed(2);
+    }
+    window.gcRecalcularTotalPropostaCRM();
+  };
+
+  window.gcRecalcularTotalPropostaCRM = () => {
+    const rows = document.querySelectorAll('#crm-neg-lista-servicos .crm-serv-row');
+    let subTotal = 0;
+    const nomes = [];
+    rows.forEach((r) => {
+      const sel = r.querySelector('select');
+      const inp = r.querySelector('input');
+      const desc = sel ? sel.value.trim() : '';
+      const val = inp ? (parseFloat(inp.value) || 0) : 0;
+      if (desc) nomes.push(val > 0 ? `${desc} (${moeda(val)})` : desc);
+      subTotal += val;
+    });
+
+    const descInput = document.getElementById('crm-neg-desconto');
+    const desconto = descInput ? (parseFloat(descInput.value) || 0) : 0;
+    const totalFinal = Math.max(0, subTotal - desconto);
+
+    const subEl = document.getElementById('crm-neg-subtotal');
+    const totalEl = document.getElementById('crm-neg-val');
+    const titEl = document.getElementById('crm-neg-tit');
+
+    if (subEl) subEl.value = subTotal.toFixed(2);
+    if (totalEl) totalEl.value = totalFinal.toFixed(2);
+    if (titEl) {
+      let resumo = nomes.join(' + ');
+      if (desconto > 0 && resumo) resumo += ` [Desc: -${moeda(desconto)}]`;
+      titEl.value = resumo;
+    }
+  };
+
 
   window.gcAbrirModalCRM = (tipo, idclientePre = '') => {
     const area = document.getElementById('gc-crm-modal-area');
@@ -544,24 +612,40 @@
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
           '<div style="' + boxStyle + '">' +
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Proposta / Negócio</strong>' +
-                      datalistClientes +
-            '<input id="crm-neg-cli" list="gc-lista-clientes" value="' + valorPre.replace(/"/g, '&quot;') + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
-
-            '<input id="crm-neg-tit" placeholder="Título (ex.: Desinsetização + 1 Caixa d\'água)" style="' + inpStyle + '">' +
-            '<input id="crm-neg-val" type="number" step="0.01" placeholder="Valor da Proposta (R$)" style="' + inpStyle + '">' +
-                      '<select id="crm-neg-etapa" style="' + inpStyle + 'margin-bottom:12px;">' +
+            datalistClientes +
+            '<input id="crm-neg-cli" list="gc-lista-clientes" value="' + valorPre + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
+            '<div style="font-size:12px;font-weight:bold;color:#374151;margin:4px 0;">Serviços (Modo de Aplicação SGAE):</div>' +
+            '<div id="crm-neg-lista-servicos" style="margin-bottom:6px;"></div>' +
+            '<button type="button" onclick="window.gcAdicionarLinhaServicoCRM()" style="width:100%;padding:7px;margin-bottom:8px;border:1px dashed #15803d;background:#f0fdf4;color:#15803d;border-radius:8px;font-size:12px;font-weight:bold;">+ Adicionar Modo Aplicação</button>' +
+            '<input id="crm-neg-tit" placeholder="Resumo automático dos serviços *" style="' + inpStyle + 'background:#f9fafb;font-size:12px;">' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;background:#f3f4f6;padding:8px;border-radius:8px;margin-bottom:10px;text-align:center;">' +
+              '<div>' +
+                '<div style="font-size:10px;font-weight:bold;color:#4b5563;margin-bottom:2px;">Vlr. Sub Total</div>' +
+                '<input id="crm-neg-subtotal" type="number" step="0.01" value="0.00" readonly style="width:100%;box-sizing:border-box;padding:6px 4px;border:1px solid #d1d5db;border-radius:6px;background:#e5e7eb;color:#15803d;font-weight:bold;text-align:right;font-size:12px;">' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:10px;font-weight:bold;color:#4b5563;margin-bottom:2px;">Vlr. Desconto</div>' +
+                '<input id="crm-neg-desconto" type="number" step="0.01" value="0.00" oninput="window.gcRecalcularTotalPropostaCRM()" style="width:100%;box-sizing:border-box;padding:6px 4px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;font-weight:bold;text-align:right;font-size:12px;">' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:10px;font-weight:bold;color:#1e3a8a;margin-bottom:2px;">Total Serviço</div>' +
+                '<input id="crm-neg-val" type="number" step="0.01" value="0.00" readonly style="width:100%;box-sizing:border-box;padding:6px 4px;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:right;font-size:12px;">' +
+              '</div>' +
+            '</div>' +
+            '<select id="crm-neg-etapa" style="' + inpStyle + 'margin-bottom:12px;">' +
               '<option value="CONTATO">Etapa: Contato</option>' +
               '<option value="PROPOSTA" selected>Etapa: Proposta</option>' +
               '<option value="GANHO">Etapa: Ganho</option>' +
               '<option value="PERDIDO">Etapa: Perdido</option>' +
             '</select>' +
-
             '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
               btnCancel +
               '<button type="button" onclick="window.gcSalvarNegocioCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar Proposta</button>' +
             '</div>' +
           '</div>' +
         '</div>';
+      window.gcAdicionarLinhaServicoCRM();
+
     } else if (tipo === 'tarefa') {
       area.innerHTML =
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
