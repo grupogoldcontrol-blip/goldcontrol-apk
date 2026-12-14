@@ -567,7 +567,8 @@
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
           '<div style="' + boxStyle + '">' +
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Agendar Visita / Tarefa</strong>' +
-            '<select id="crm-tar-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
+                        datalistClientes +
+            '<input id="crm-tar-cli" list="gc-lista-clientes" value="' + valorPre.replace(/"/g, '&quot;') + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
             '<select id="crm-tar-tipo" style="' + inpStyle + '">' +
               '<option value="VISITA">Visita Presencial</option>' +
               '<option value="LIGACAO">Ligação / WhatsApp</option>' +
