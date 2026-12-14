@@ -416,9 +416,7 @@
 
     carregarDadosCRM();
   };
-
-
-  window.gcAprovarPropostaGoldContro = async (idnegocio) => {
+  window.gcAprovarPropostaGoldControl = async (idnegocio) => {
     const neg = dadosCRM.negocios.find((n) => n.idnegocio === idnegocio);
     if (!neg) return;
     const novaOs = await apiPost('tbos', {
@@ -819,13 +817,10 @@
 
     if (etapa === 'GANHO' && Array.isArray(criado) && criado[0]) {
       dadosCRM.negocios.unshift(criado[0]);
-      return window.(criado[0].idnegocio);
+           return window.gcAprovarPropostaGoldControl(criado[0].idnegocio);
     }
-
     carregarDadosCRM();
   };
-
-
   window.gcSalvarTarefaCRM = async () => {
         const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-tar-cli').value);
     if (!idcliente) return alert('Selecione um cliente válido da lista.');
