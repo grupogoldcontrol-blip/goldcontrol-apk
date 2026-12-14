@@ -320,220 +320,205 @@
     carregarDadosCRM();
   };
 
+  let ultimoCnpjConsultado = '';
+
+  window.gcFecharModalCRM = () => {
+    const area = document.getElementById('gc-crm-modal-area');
+    if (area) area.innerHTML = '';
+  };
+
+  window.gcAutoBuscarCNPJ = (valor) => {
+    const limpo = String(valor || '').replace(/\D/g, '');
+    if (limpo.length === 14 && limpo !== ultimoCnpjConsultado) {
+      ultimoCnpjConsultado = limpo;
+      window.gcConsultarCNPJManual();
+    }
+  };
+
+  window.gcConsultarCNPJManual = async () => {
+    const docInput = document.getElementById('crm-cli-doc');
+    const statusEl = document.getElementById('crm-cnpj-status');
+    const cnpj = String((docInput && docInput.value) || '').replace(/\D/g, '');
+
+    if (cnpj.length !== 14) {
+      if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = 'Digite os 14 números do CNPJ para consultar.';
+      }
+      return;
+    }
+
+    if (statusEl) {
+      statusEl.style.display = 'block';
+      statusEl.style.color = '#1e3a8a';
+      statusEl.textContent = 'Consultando Receita Federal...';
+    }
+          try {
+      const apiPath = '/api/cnpj/v1/';
+      const resp = await origFetch('https://brasilapi.com.br' + apiPath + cnpj);
+      if (!resp.ok) throw new Error('CNPJ não encontrado.');
+      const dados = await resp.json();
+      document.getElementById('crm-cli-nome').value = dados.razao_social || '';
+      document.getElementById('crm-cli-fantasia').value = dados.nome_fantasia || dados.razao_social || '';
+      document.getElementById('crm-cli-tel').value = dados.ddd_telefone_1 || '';
+
+      const logradouro = ((dados.descricao_tipo_de_logradouro || '') + ' ' + (dados.logradouro || '')).trim();
+      const numero = dados.numero ? ', ' + dados.numero : '';
+      const bairro = dados.bairro ? ' - ' + dados.bairro : '';
+      document.getElementById('crm-cli-end').value = (logradouro + numero + bairro).trim();
+      document.getElementById('crm-cli-cid').value = dados.municipio || '';
+
+      if (statusEl) {
+        statusEl.style.color = '#15803d';
+        statusEl.textContent = '✓ Dados preenchidos pela Receita Federal!';
+      }
+    } catch (e) {
+      if (statusEl) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = 'CNPJ não encontrado ou erro na consulta.';
+      }
+    }
+  };
+
   window.gcAbrirModalCRM = (tipo, idclientePre = '') => {
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
-    const optsClientes = dadosCRM.clientes.map((c) => `<option value="${c.idcliente}" ${String(c.idcliente) === String(idclientePre) ? 'selected' : ''}>${c.fantasia || c.nome}</option>`).join('');
+
+    const optsClientes = dadosCRM.clientes.map((c) => {
+      const sel = String(c.idcliente) === String(idclientePre) ? 'selected' : '';
+      return '<option value="' + c.idcliente + '" ' + sel + '>' + (c.fantasia || c.nome) + '</option>';
+    }).join('');
+
+    const overlayStyle = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const boxStyle = 'background:#fff;border-radius:12px;padding:18px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto;';
+    const inpStyle = 'width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;';
+    const btnCancel = '<button type="button" onclick="window.gcFecharModalCRM()" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;">Cancelar</button>';
 
     if (tipo === 'rapido') {
-      area.innerHTML = `
-        <div onclick="if(event.target===this)this.innerHTML=''" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99995;display:flex;align-items:flex-end;">
-          <div style="background:#fff;width:100%;border-radius:16px 16px 0 0;padding:20px;display:flex;flex-direction:column;gap:10px;">
-            <strong style="font-size:16px;margin-bottom:4px;">Ação Rápida</strong>
-            <button onclick="window.gcAbrirModalCRM('cliente')" style="padding:12px;border-radius:10px;border:1px solid #d1d5db;background:#f9fafb;text-align:left;font-weight:bold;">🏢 Novo Cliente / Lead (SGAE)</button>
-            <button onclick="window.gcAbrirModalCRM('negocio')" style="padding:12px;border-radius:10px;border:1px solid #d1d5db;background:#f9fafb;text-align:left;font-weight:bold;">💰 Nova Proposta / Negócio</button>
-            <button onclick="window.gcAbrirModalCRM('tarefa')" style="padding:12px;border-radius:10px;border:1px solid #d1d5db;background:#f9fafb;text-align:left;font-weight:bold;">📅 Agendar Visita / Tarefa</button>
-            <button onclick="window.gcAbrirModalCRM('nota')" style="padding:12px;border-radius:10px;border:1px solid #d1d5db;background:#f9fafb;text-align:left;font-weight:bold;">📝 Inserir Nota no Histórico</button>
-          </div>
-        </div>`;
-  let ultimoCnpjConsultado = '';
-  window.gcAutoBuscarCNPJ = (valor) => {
-    const limpo = String(valor || '').replace(/\D/g, '');
-    if (limpo.length === 14 && limpo !== ultimoCnpjConsultado) {
-      ultimoCnpjConsultado = limpo;
-      window.gcConsultarCNPJManual();
-    }
-  };
-
-  window.gcConsultarCNPJManual = async () => {
-    const docInput = document.getElementById('crm-cli-doc');
-    const statusEl = document.getElementById('crm-cnpj-status');
-    const cnpj = String((docInput && docInput.value) || '').replace(/\D/g, '');
-    if (cnpj.length !== 14) {
-      if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#dc2626'; statusEl.textContent = 'Digite os 14 números do CNPJ para consultar.'; }
-      return;
-    }
-
-    if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#1e3a8a'; statusEl.textContent = 'Consultando dados na Receita Federal...'; }
-
-    try {
-      const r = await origFetch(`https://brasilapi.com.br{cnpj}`);
-      if (!r.ok) throw new Error('CNPJ não encontrado na base.');
-      const d = await r.json();
-
-      document.getElementById('crm-cli-nome').value = d.razao_social || '';
-      document.getElementById('crm-cli-fantasia').value = d.nome_fantasia || d.razao_social || '';
-      const tel = [d.ddd_telefone_1, d.ddd_telefone_2].find((t) => t && t.trim()) || '';
-      if (tel) document.getElementById('crm-cli-tel').value = tel.trim();
-      if (d.email) document.getElementById('crm-cli-email').value = d.email.toLowerCase();
-      if (d.cep) document.getElementById('crm-cli-cep').value = String(d.cep).replace(/\D/g, '');
-      const endCompleto = [d.logradouro, d.numero, d.complemento].filter(Boolean).join(', ');
-      if (endCompleto) document.getElementById('crm-cli-end').value = endCompleto;
-      if (d.bairro) document.getElementById('crm-cli-bairro').value = d.bairro;
-      if (d.municipio) document.getElementById('crm-cli-cid').value = d.municipio;
-
-      if (statusEl) {
-        statusEl.style.color = '#15803d';
-        statusEl.textContent = `✓ Dados carregados (${d.descricao_situacao_cadastral || 'ATIVA'})`;
-      }
-    } catch (e) {
-      if (statusEl) {
-        statusEl.style.color = '#dc2626';
-        statusEl.textContent = 'Não foi possível consultar agora. Preencha manualmente.';
-      }
-    }
-  };
-
-  window.gcSalvarClienteCRM = async () => {
-    const nome = document.getElementById('crm-cli-nome').value.trim();
-    if (!nome) return alert('Informe o Nome / Razão Social.');
-    let rota_mapa = '';
-    try {
-      const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 6000 }));
-      rota_mapa = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
-    } catch (e) {}
-    await apiPost('tbcliente', {
-      idempresa: vendedorAtual.idempresa || 1,
-      nome,
-      fantasia: document.getElementById('crm-cli-fantasia').value.trim() || nome,
-      cpfcnpj: document.getElementById('crm-cli-doc').value.trim(),
-      telefone: document.getElementById('crm-cli-tel').value.trim(),
-      email: (document.getElementById('crm-cli-email') && document.getElementById('crm-cli-email').value.trim()) || '',
-      cep: (document.getElementById('crm-cli-cep') && document.getElementById('crm-cli-cep').value.trim()) || '',
-      endereco: document.getElementById('crm-cli-end').value.trim(),
-      bairro: (document.getElementById('crm-cli-bairro') && document.getElementById('crm-cli-bairro').value.trim()) || '',
-      cidade: document.getElementById('crm-cli-cid').value.trim(),
-      rota_mapa
-    });
-    document.getElementById('gc-crm-modal-area').innerHTML = '';
-    carregarDadosCRM();
-  };
-
+      const itemBtn = 'padding:12px;border-radius:10px;border:1px solid #d1d5db;background:#f9fafb;text-align:left;font-weight:bold;';
+      area.innerHTML =
+        '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99995;display:flex;align-items:flex-end;">' +
+          '<div style="background:#fff;width:100%;border-radius:16px 16px 0 0;padding:20px;display:flex;flex-direction:column;gap:10px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
+              '<strong style="font-size:16px;">Ação Rápida</strong>' +
+              '<button type="button" onclick="window.gcFecharModalCRM()" style="border:0;background:#f3f4f6;border-radius:50%;width:30px;height:30px;font-weight:bold;">✕</button>' +
+            '</div>' +
+            '<button type="button" onclick="window.gcAbrirModalCRM(\'cliente\')" style="' + itemBtn + '">🏢 Novo Cliente / Lead (SGAE)</button>' +
+            '<button type="button" onclick="window.gcAbrirModalCRM(\'negocio\')" style="' + itemBtn + '">💰 Nova Proposta / Negócio</button>' +
+            '<button type="button" onclick="window.gcAbrirModalCRM(\'tarefa\')" style="' + itemBtn + '">📅 Agendar Visita / Tarefa</button>' +
+            '<button type="button" onclick="window.gcAbrirModalCRM(\'nota\')" style="' + itemBtn + '">📝 Inserir Nota no Histórico</button>' +
+          '</div>' +
+        '</div>';
+    } else if (tipo === 'cliente') {
+      ultimoCnpjConsultado = '';
+      area.innerHTML =
+        '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
+          '<div style="' + boxStyle + '">' +
+            '<strong style="font-size:16px;display:block;margin-bottom:12px;">Novo Cliente / Lead</strong>' +
+            '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
+              '<input id="crm-cli-doc" oninput="window.gcAutoBuscarCNPJ(this.value)" placeholder="CNPJ ou CPF (busca automática)" style="flex:1;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;">' +
+              '<button type="button" onclick="window.gcConsultarCNPJManual()" style="padding:0 12px;border-radius:8px;border:0;background:#1e3a8a;color:#fff;font-weight:bold;font-size:12px;white-space:nowrap;">Buscar</button>' +
+            '</div>' +
+            '<div id="crm-cnpj-status" style="display:none;font-size:11px;font-weight:bold;margin-bottom:8px;"></div>' +
+            '<input id="crm-cli-nome" placeholder="Nome / Razão Social *" style="' + inpStyle + '">' +
+            '<input id="crm-cli-fantasia" placeholder="Nome Fantasia / Apelido" style="' + inpStyle + '">' +
+            '<input id="crm-cli-tel" placeholder="Telefone / WhatsApp" style="' + inpStyle + '">' +
+            '<input id="crm-cli-end" placeholder="Endereço e Número" style="' + inpStyle + '">' +
+            '<input id="crm-cli-cid" placeholder="Cidade (ex.: Coromandel)" style="' + inpStyle + 'margin-bottom:12px;">' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+              btnCancel +
+              '<button type="button" onclick="window.gcSalvarClienteCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar + GPS</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
     } else if (tipo === 'negocio') {
-      area.innerHTML = `
-        <div style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99995;display:flex;align-items:center;justify-content:center;padding:16px;">
-          <div style="background:#fff;border-radius:12px;padding:18px;width:100%;max-width:420px;">
-            <strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Proposta / Negócio</strong>
-            <select id="crm-neg-cli" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">${optsClientes}</select>
-            <input id="crm-neg-tit" placeholder="Título (ex.: Desinsetização + 1 Caixa d'água)" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-neg-val" type="number" step="0.01" placeholder="Valor da Proposta (R$)" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <select id="crm-neg-etapa" style="width:100%;padding:10px;margin-bottom:12px;border:1px solid #d1d5db;border-radius:8px;">
-              <option value="CONTATO">Etapa: Contato</option>
-              <option value="PROPOSTA" selected>Etapa: Envio de Proposta</option>
-            </select>
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              <button onclick="document.getElementById('gc-crm-modal-area').innerHTML=''" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;">Cancelar</button>
-              <button onclick="window.gcSalvarNegocioCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar Proposta</button>
-            </div>
-          </div>
-        </div>`;
+      area.innerHTML =
+        '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
+          '<div style="' + boxStyle + '">' +
+            '<strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Proposta / Negócio</strong>' +
+            '<select id="crm-neg-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
+            '<input id="crm-neg-tit" placeholder="Título (ex.: Desinsetização + 1 Caixa d\'água)" style="' + inpStyle + '">' +
+            '<input id="crm-neg-val" type="number" step="0.01" placeholder="Valor da Proposta (R$)" style="' + inpStyle + '">' +
+            '<select id="crm-neg-etapa" style="' + inpStyle + 'margin-bottom:12px;">' +
+              '<option value="CONTATO">Etapa: Contato</option>' +
+              '<option value="PROPOSTA" selected>Etapa: Envio de Proposta</option>' +
+            '</select>' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+              btnCancel +
+              '<button type="button" onclick="window.gcSalvarNegocioCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar Proposta</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
     } else if (tipo === 'tarefa') {
-      area.innerHTML = `
-        <div style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99995;display:flex;align-items:center;justify-content:center;padding:16px;">
-          <div style="background:#fff;border-radius:12px;padding:18px;width:100%;max-width:420px;">
-            <strong style="font-size:16px;display:block;margin-bottom:12px;">Agendar Visita / Tarefa</strong>
-            <select id="crm-tar-cli" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">${optsClientes}</select>
-            <select id="crm-tar-tipo" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-              <option value="VISITA">Visita</option><option value="PROPOSTA">Proposta</option><option value="WHATSAPP">WhatsApp</option><option value="LIGACAO">Ligação</option><option value="REUNIAO">Reunião</option>
-            </select>
-            <input id="crm-tar-data" type="datetime-local" value="${new Date().toISOString().slice(0, 16)}" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-tar-desc" placeholder="Observação da visita" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:12px;border:1px solid #d1d5db;border-radius:8px;">
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              <button onclick="document.getElementById('gc-crm-modal-area').innerHTML=''" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;">Cancelar</button>
-              <button onclick="window.gcSalvarTarefaCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Agendar</button>
-            </div>
-          </div>
-        </div>`;
+      area.innerHTML =
+        '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
+          '<div style="' + boxStyle + '">' +
+            '<strong style="font-size:16px;display:block;margin-bottom:12px;">Agendar Visita / Tarefa</strong>' +
+            '<select id="crm-tar-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
+            '<select id="crm-tar-tipo" style="' + inpStyle + '">' +
+              '<option value="VISITA">Visita Presencial</option>' +
+              '<option value="LIGACAO">Ligação / WhatsApp</option>' +
+              '<option value="RETORNO">Retorno de Proposta</option>' +
+            '</select>' +
+            '<input id="crm-tar-data" type="datetime-local" style="' + inpStyle + '">' +
+            '<input id="crm-tar-desc" placeholder="Observação da visita" style="' + inpStyle + 'margin-bottom:12px;">' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+              btnCancel +
+              '<button type="button" onclick="window.gcSalvarTarefaCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Agendar</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
     } else if (tipo === 'nota') {
-      area.innerHTML = `
-        <div style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99995;display:flex;align-items:center;justify-content:center;padding:16px;">
-          <div style="background:#fff;border-radius:12px;padding:18px;width:100%;max-width:420px;">
-            <strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Nota no Histórico</strong>
-            <select id="crm-not-cli" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">${optsClientes}</select>
-            <textarea id="crm-not-txt" rows="3" placeholder="Descreva seu comentário..." style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:12px;border:1px solid #d1d5db;border-radius:8px;"></textarea>
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              <button onclick="document.getElementById('gc-crm-modal-area').innerHTML=''" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;">Cancelar</button>
-              <button onclick="window.gcSalvarNotaCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Gravar no Histórico</button>
-            </div>
-          </div>
-        </div>`;
-    }
-  };
-
-  let ultimoCnpjConsultado = '';
-  window.gcAutoBuscarCNPJ = (valor) => {
-    const limpo = String(valor || '').replace(/\D/g, '');
-    if (limpo.length === 14 && limpo !== ultimoCnpjConsultado) {
-      ultimoCnpjConsultado = limpo;
-      window.gcConsultarCNPJManual();
-    }
-  };
-
-  window.gcConsultarCNPJManual = async () => {
-    const docInput = document.getElementById('crm-cli-doc');
-    const statusEl = document.getElementById('crm-cnpj-status');
-    const cnpj = String((docInput && docInput.value) || '').replace(/\D/g, '');
-    if (cnpj.length !== 14) {
-      if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#dc2626'; statusEl.textContent = 'Digite os 14 números do CNPJ para consultar.'; }
-      return;
-    }
-
-    if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#1e3a8a'; statusEl.textContent = 'Consultando dados na Receita Federal...'; }
-
-    try {
-      const apiUrl = 'https://brasilapi.com.br' + '/api/cnpj/v1/' + cnpj;
-      const r = await origFetch(apiUrl);
-      if (!r.ok) throw new Error('CNPJ não encontrado na base.');
-      const d = await r.json();
-
-      document.getElementById('crm-cli-nome').value = d.razao_social || '';
-      document.getElementById('crm-cli-fantasia').value = d.nome_fantasia || d.razao_social || '';
-      const tel = [d.ddd_telefone_1, d.ddd_telefone_2].find((t) => t && t.trim()) || '';
-      if (tel) document.getElementById('crm-cli-tel').value = tel.trim();
-      if (d.email) document.getElementById('crm-cli-email').value = d.email.toLowerCase();
-      if (d.cep) document.getElementById('crm-cli-cep').value = String(d.cep).replace(/\D/g, '');
-      const endCompleto = [d.logradouro, d.numero, d.complemento].filter(Boolean).join(', ');
-      if (endCompleto) document.getElementById('crm-cli-end').value = endCompleto;
-      if (d.bairro) document.getElementById('crm-cli-bairro').value = d.bairro;
-      if (d.municipio) document.getElementById('crm-cli-cid').value = d.municipio;
-
-      if (statusEl) {
-        statusEl.style.color = '#15803d';
-        statusEl.textContent = `✓ Dados carregados (${d.descricao_situacao_cadastral || 'ATIVA'})`;
-      }
-    } catch (e) {
-      if (statusEl) {
-        statusEl.style.color = '#dc2626';
-        statusEl.textContent = 'Não foi possível consultar agora. Preencha manualmente.';
-      }
+      area.innerHTML =
+        '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
+          '<div style="' + boxStyle + '">' +
+            '<strong style="font-size:16px;display:block;margin-bottom:12px;">Inserir Nota no Histórico</strong>' +
+            '<select id="crm-not-cli" style="' + inpStyle + '">' + optsClientes + '</select>' +
+            '<textarea id="crm-not-txt" rows="3" placeholder="Escreva a observação..." style="' + inpStyle + 'margin-bottom:12px;"></textarea>' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+              btnCancel +
+              '<button type="button" onclick="window.gcSalvarNotaCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar Nota</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
     }
   };
 
   window.gcSalvarClienteCRM = async () => {
     const nome = document.getElementById('crm-cli-nome').value.trim();
     if (!nome) return alert('Informe o Nome / Razão Social.');
+    const fantasia = document.getElementById('crm-cli-fantasia').value.trim() || nome;
+    const cpfcnpj = document.getElementById('crm-cli-doc').value.trim();
+    const telefone = document.getElementById('crm-cli-tel').value.trim();
+    const endereco = document.getElementById('crm-cli-end').value.trim();
+    const cidade = document.getElementById('crm-cli-cid').value.trim();
+
     let rota_mapa = '';
     try {
       const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 6000 }));
-      rota_mapa = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
+      rota_mapa = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
     } catch (e) {}
-    await apiPost('tbcliente', {
+
+    const novo = await apiPost('tbcliente', {
       idempresa: vendedorAtual.idempresa || 1,
       nome,
-      fantasia: document.getElementById('crm-cli-fantasia').value.trim() || nome,
-      cpfcnpj: document.getElementById('crm-cli-doc').value.trim(),
-      telefone: document.getElementById('crm-cli-tel').value.trim(),
-      email: (document.getElementById('crm-cli-email') && document.getElementById('crm-cli-email').value.trim()) || '',
-      cep: (document.getElementById('crm-cli-cep') && document.getElementById('crm-cli-cep').value.trim()) || '',
-      endereco: document.getElementById('crm-cli-end').value.trim(),
-      bairro: (document.getElementById('crm-cli-bairro') && document.getElementById('crm-cli-bairro').value.trim()) || '',
-      cidade: document.getElementById('crm-cli-cid').value.trim(),
+      fantasia,
+      cpfcnpj,
+      telefone,
+      endereco,
+      cidade,
       rota_mapa
     });
-    document.getElementById('gc-crm-modal-area').innerHTML = '';
-    carregarDadosCRM();
-  };
 
+    if (novo) {
+      window.gcFecharModalCRM();
+      abaAtiva = 'contatos';
+      carregarDadosCRM();
+    } else {
+      alert('Erro ao salvar cliente no Supabase.');
+    }
+  };
 
   window.gcSalvarNegocioCRM = async () => {
     const idcliente = parseInt(document.getElementById('crm-neg-cli').value, 10);
@@ -542,8 +527,8 @@
     const etapa = document.getElementById('crm-neg-etapa').value;
     if (!titulo) return alert('Informe o título da proposta.');
     await apiPost('tbcrm_negocio', { idempresa: vendedorAtual.idempresa || 1, idcliente, idvendedor: vendedorAtual.idtecnico, titulo, valor_estimado, etapa });
-    await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'PROPOSTA', comentario: `Nova proposta cadastrada: ${titulo} (${moeda(valor_estimado)})` });
-    document.getElementById('gc-crm-modal-area').innerHTML = '';
+    await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'PROPOSTA', comentario: 'Nova proposta cadastrada: ' + titulo + ' (' + moeda(valor_estimado) + ')' });
+    window.gcFecharModalCRM();
     abaAtiva = 'negocios';
     etapaFunilAtiva = etapa;
     carregarDadosCRM();
@@ -555,7 +540,7 @@
     const data_agendamento = new Date(document.getElementById('crm-tar-data').value).toISOString();
     const descricao = document.getElementById('crm-tar-desc').value.trim();
     await apiPost('tbcrm_tarefa', { idempresa: vendedorAtual.idempresa || 1, idcliente, idvendedor: vendedorAtual.idtecnico, tipo, data_agendamento, descricao });
-    document.getElementById('gc-crm-modal-area').innerHTML = '';
+    window.gcFecharModalCRM();
     abaAtiva = 'tarefas';
     carregarDadosCRM();
   };
@@ -565,7 +550,7 @@
     const comentario = document.getElementById('crm-not-txt').value.trim();
     if (!comentario) return alert('Escreva o comentário.');
     await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'NOTA', comentario });
-    document.getElementById('gc-crm-modal-area').innerHTML = '';
+    window.gcFecharModalCRM();
     carregarDadosCRM();
   };
 })();
