@@ -119,18 +119,72 @@
     return JSON.parse(localStorage.getItem('gc_crm_cache_' + path.split('?')[0]) || '[]');
   }
 
+    const FILA_CRM_KEY = 'gc_crm_fila_offline';
+
+  async function sincronizarFilaOfflineCRM() {
+    if (!navigator.onLine) return;
+    let fila = [];
+    try { fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]'); } catch (e) {}
+    if (!fila.length) return;
+
+    const pendentes = [];
+    for (const item of fila) {
+      try {
+        const res = await origFetch(`${SUPABASE_URL}/rest/v1/${item.endpoint}`, {
+          method: item.method,
+          headers: apiHeaders(),
+          body: JSON.stringify(item.body)
+        });
+        if (!res.ok) pendentes.push(item);
+      } catch (e) {
+        pendentes.push(item);
+      }
+    }
+    localStorage.setItem(FILA_CRM_KEY, JSON.stringify(pendentes));
+  }
+
+  window.addEventListener('online', () => {
+    sincronizarFilaOfflineCRM().then(() => carregarDadosCRM());
+  });
+
   async function apiPost(table, body) {
-    const r = await origFetch(`${SUPABASE_URL}/rest/v1/${table}`, {
-      method: 'POST', headers: apiHeaders(), body: JSON.stringify(body)
-    });
-    return r.ok ? r.json() : null;
+    const enfileirar = () => {
+      const fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]');
+      fila.push({ method: 'POST', endpoint: table, body });
+      localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila));
+      return [Object.assign({ idcliente: Date.now(), idnegocio: Date.now(), idtarefa: Date.now() }, body)];
+    };
+    if (!navigator.onLine) return enfileirar();
+    try {
+      const r = await origFetch(`${SUPABASE_URL}/rest/v1/${table}`, {
+        method: 'POST',
+        headers: apiHeaders(),
+        body: JSON.stringify(body)
+      });
+      return r.ok ? r.json() : enfileirar();
+    } catch (e) {
+      return enfileirar();
+    }
   }
 
   async function apiPatch(table, filter, body) {
-    const r = await origFetch(`${SUPABASE_URL}/rest/v1/${table}?${filter}`, {
-      method: 'PATCH', headers: apiHeaders(), body: JSON.stringify(body)
-    });
-    return r.ok;
+    const enfileirar = () => {
+      const fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]');
+      fila.push({ method: 'PATCH', endpoint: `${table}?${filter}`, body });
+      localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila));
+      return true;
+    };
+    if (!navigator.onLine) return enfileirar();
+    try {
+      const r = await origFetch(`${SUPABASE_URL}/rest/v1/${table}?${filter}`, {
+        method: 'PATCH',
+        headers: apiHeaders(),
+        body: JSON.stringify(body)
+      });
+      return r.ok ? true : enfileirar();
+    } catch (e) {
+      return enfileirar();
+    }
   }
 
   function moeda(v) {
@@ -145,19 +199,21 @@
 
   async function carregarDadosCRM() {
     if (!vendedorAtual) return;
+    sincronizarFilaOfflineCRM();
     const [clientes, negocios, tarefas, historico, servicos] = await Promise.all([
       apiGet('tbcliente?select=idcliente,nome,fantasia,cpfcnpj,email,telefone,endereco,bairro,cidade,rota_mapa&order=nome.asc&limit=300'),
       apiGet(`tbcrm_negocio?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc`),
       apiGet(`tbcrm_tarefa?idvendedor=eq.${vendedorAtual.idtecnico}&order=data_agendamento.asc`),
       apiGet(`tbcrm_historico?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc&limit=20`),
-      apiGet('tbmodoaplicacao?ativo=eq.true&select=*&order=descricao.asc')
+          apiGet('tbmodoaplicacao?select=*&order=descricao.asc')
+
     ]);
     dadosCRM = {
       clientes: clientes || [],
       negocios: negocios || [],
       tarefas: tarefas || [],
       historico: historico || [],
-      servicos: servicos || []
+            servicos: (servicos || []).filter((s) => s.ativo !== false)
     };
     renderizarCRM();
   }
@@ -249,7 +305,7 @@
       conteudo = `
         <div style="padding:14px;">
           <div style="display:flex;gap:8px;margin-bottom:12px;">
-            <input id="gc-busca-cli" value="${buscaContato}" oninput="window.gcFiltrarClientes(this.value)" placeholder="Buscar cliente SGAE / Lead..." style="flex:1;padding:10px;border-radius:8px;border:1px solid #d1d5db;font-size:14px;">
+            <input id="gc-busca-cli" value="${buscaContato}" oninput="window.gcFiltrarClientes(this.value)" placeholder="Buscar cliente Gold Control / Lead..." style="flex:1;padding:10px;border-radius:8px;border:1px solid #d1d5db;font-size:14px;">
             <button onclick="window.gcAbrirModalCRM('cliente')" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:0 14px;font-weight:bold;font-size:13px;">+ Novo</button>
           </div>
           ${filtrados.slice(0, 60).map((c) => `
@@ -290,10 +346,10 @@
               <div style="font-size:14px;font-weight:bold;color:#15803d;margin-top:6px;">${moeda(n.valor_estimado)}</div>
               ${n.etapa !== 'GANHO' ? `
                 <div style="display:flex;gap:8px;margin-top:10px;">
-                  <button onclick="window.gcAprovarPropostaSGAE(${n.idnegocio})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:7px;font-size:12px;font-weight:bold;">Aprovar → Enviar p/ SGAE</button>
+                  <button onclick="window.gcAprovarPropostaGoldContro(${n.idnegocio})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:7px;font-size:12px;font-weight:bold;">Aprovar → Enviar p/ Gold Control</button>
                   <button onclick="window.gcMarcarPerdido(${n.idnegocio})" style="background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:7px 10px;font-size:12px;font-weight:bold;">Perdido</button>
                 </div>
-              ` : '<div style="margin-top:8px;font-size:11px;color:#15803d;font-weight:bold;">✓ Enviado para Orçamento/Agendamento SGAE</div>'}
+              ` : '<div style="margin-top:8px;font-size:11px;color:#15803d;font-weight:bold;">✓ Enviado para Orçamento/Agendamento Gold Control</div>'}
             </div>
           `).join('') || '<div style="text-align:center;color:#9ca3af;padding:30px;">Nenhum negócio nesta etapa.</div>'}
         </div>`;
@@ -362,7 +418,7 @@
   };
 
 
-  window.gcAprovarPropostaSGAE = async (idnegocio) => {
+  window.gcAprovarPropostaGoldContro = async (idnegocio) => {
     const neg = dadosCRM.negocios.find((n) => n.idnegocio === idnegocio);
     if (!neg) return;
     const novaOs = await apiPost('tbos', {
@@ -377,8 +433,8 @@
     });
     const idosGerada = Array.isArray(novaOs) && novaOs[0] ? novaOs[0].idos : null;
     await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'GANHO', idos_gerada: idosGerada, atualizado_em: new Date().toISOString() });
-    await apiPost('tbcrm_historico', { idcliente: neg.idcliente, idnegocio, idvendedor: vendedorAtual.idtecnico, tipo: 'GANHO', comentario: `Proposta aprovada (${moeda(neg.valor_estimado)}) e enviada ao SGAE.` });
-    alert('Proposta aprovada e enviada para o SGAE!');
+    await apiPost('tbcrm_historico', { idcliente: neg.idcliente, idnegocio, idvendedor: vendedorAtual.idtecnico, tipo: 'GANHO', comentario: `Proposta aprovada (${moeda(neg.valor_estimado)}) e enviada ao Gold Control.` });
+    alert('Proposta aprovada e enviada para o Gold Control!');
     carregarDadosCRM();
   };
 
@@ -490,32 +546,35 @@
       }
     }
   };
-    window.gcAdicionarLinhaServicoCRM = () => {
+  window.gcAdicionarLinhaServicoCRM = () => {
     const listaEl = document.getElementById('crm-neg-lista-servicos');
     if (!listaEl) return;
 
-    const optsServ = '<option value="">-- Selecione o serviço SGAE --</option>' +
-      (dadosCRM.servicos || []).map((s) => {
-        const val = Number(s.valor_sugerido || 0).toFixed(2);
-        return '<option value="' + s.descricao.replace(/"/g, '&quot;') + '" data-valor="' + val + '">' + s.descricao + '</option>';
-      }).join('');
+    if (!document.getElementById('gc-lista-servicos')) {
+      const dl = document.createElement('datalist');
+      dl.id = 'gc-lista-servicos';
+      dl.innerHTML = (dadosCRM.servicos || []).map((s) =>
+        '<option value="' + s.descricao.replace(/"/g, '&quot;') + '"></option>'
+      ).join('');
+      document.body.appendChild(dl);
+    }
 
     const row = document.createElement('div');
     row.className = 'crm-serv-row';
     row.style.cssText = 'display:flex;gap:6px;margin-bottom:6px;align-items:center;';
     row.innerHTML =
-      '<select onchange="window.gcAoEscolherServicoCRM(this)" style="flex:2;min-width:0;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' + optsServ + '</select>' +
+      '<input list="gc-lista-servicos" class="crm-serv-desc" oninput="window.gcAoEscolherServicoCRM(this)" placeholder="Digite ou busque o serviço Gold Control..." autocomplete="off" style="flex:2;min-width:0;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;">' +
       '<input type="number" step="0.01" placeholder="R$ 0,00" oninput="window.gcRecalcularTotalPropostaCRM()" class="crm-serv-val" style="width:92px;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;text-align:right;">' +
       '<button type="button" onclick="this.parentElement.remove();window.gcRecalcularTotalPropostaCRM();" style="background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:8px;font-weight:bold;font-size:12px;">✕</button>';
     listaEl.appendChild(row);
   };
 
-  window.gcAoEscolherServicoCRM = (sel) => {
-    const opt = sel.options[sel.selectedIndex];
-    const valSugerido = opt ? parseFloat(opt.getAttribute('data-valor') || '0') : 0;
-    const inpVal = sel.parentElement.querySelector('.crm-serv-val');
-    if (inpVal && valSugerido > 0) {
-      inpVal.value = valSugerido.toFixed(2);
+  window.gcAoEscolherServicoCRM = (inpDesc) => {
+    const texto = String(inpDesc.value || '').trim().toLowerCase();
+    const serv = (dadosCRM.servicos || []).find((s) => s.descricao.trim().toLowerCase() === texto);
+    const inpVal = inpDesc.parentElement.querySelector('.crm-serv-val');
+    if (serv && inpVal && Number(serv.valor_sugerido) > 0) {
+      inpVal.value = Number(serv.valor_sugerido).toFixed(2);
     }
     window.gcRecalcularTotalPropostaCRM();
   };
@@ -525,10 +584,10 @@
     let subTotal = 0;
     const nomes = [];
     rows.forEach((r) => {
-      const sel = r.querySelector('select');
-      const inp = r.querySelector('input');
-      const desc = sel ? sel.value.trim() : '';
-      const val = inp ? (parseFloat(inp.value) || 0) : 0;
+      const inpDesc = r.querySelector('.crm-serv-desc');
+      const inpVal = r.querySelector('.crm-serv-val');
+      const desc = inpDesc ? inpDesc.value.trim() : '';
+      const val = inpVal ? (parseFloat(inpVal.value) || 0) : 0;
       if (desc) nomes.push(val > 0 ? `${desc} (${moeda(val)})` : desc);
       subTotal += val;
     });
@@ -549,6 +608,7 @@
       titEl.value = resumo;
     }
   };
+
 
 
   window.gcAbrirModalCRM = (tipo, idclientePre = '') => {
@@ -579,7 +639,7 @@
               '<strong style="font-size:16px;">Ação Rápida</strong>' +
               '<button type="button" onclick="window.gcFecharModalCRM()" style="border:0;background:#f3f4f6;border-radius:50%;width:30px;height:30px;font-weight:bold;">✕</button>' +
             '</div>' +
-            '<button type="button" onclick="window.gcAbrirModalCRM(\'cliente\')" style="' + itemBtn + '">🏢 Novo Cliente / Lead (SGAE)</button>' +
+            '<button type="button" onclick="window.gcAbrirModalCRM(\'cliente\')" style="' + itemBtn + '">🏢 Novo Cliente / Lead (Gold Control)</button>' +
             '<button type="button" onclick="window.gcAbrirModalCRM(\'negocio\')" style="' + itemBtn + '">💰 Nova Proposta / Negócio</button>' +
             '<button type="button" onclick="window.gcAbrirModalCRM(\'tarefa\')" style="' + itemBtn + '">📅 Agendar Visita / Tarefa</button>' +
             '<button type="button" onclick="window.gcAbrirModalCRM(\'nota\')" style="' + itemBtn + '">📝 Inserir Nota no Histórico</button>' +
@@ -614,7 +674,7 @@
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Proposta / Negócio</strong>' +
             datalistClientes +
             '<input id="crm-neg-cli" list="gc-lista-clientes" value="' + valorPre + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
-            '<div style="font-size:12px;font-weight:bold;color:#374151;margin:4px 0;">Serviços (Modo de Aplicação SGAE):</div>' +
+            '<div style="font-size:12px;font-weight:bold;color:#374151;margin:4px 0;">Serviços (Modo de Aplicação Gold Control):</div>' +
             '<div id="crm-neg-lista-servicos" style="margin-bottom:6px;"></div>' +
             '<button type="button" onclick="window.gcAdicionarLinhaServicoCRM()" style="width:100%;padding:7px;margin-bottom:8px;border:1px dashed #15803d;background:#f0fdf4;color:#15803d;border-radius:8px;font-size:12px;font-weight:bold;">+ Adicionar Modo Aplicação</button>' +
             '<input id="crm-neg-tit" placeholder="Resumo automático dos serviços *" style="' + inpStyle + 'background:#f9fafb;font-size:12px;">' +
@@ -693,7 +753,7 @@
     if (docLimpo.length === 11 || docLimpo.length === 14) {
       const existente = await window.gcVerificarClienteExistente(docLimpo);
       if (existente) {
-        alert('Este CPF/CNPJ já está cadastrado no SGAE para: ' + (existente.fantasia || existente.nome));
+        alert('Este CPF/CNPJ já está cadastrado no Gold Control para: ' + (existente.fantasia || existente.nome));
         return;
       }
     }
@@ -759,7 +819,7 @@
 
     if (etapa === 'GANHO' && Array.isArray(criado) && criado[0]) {
       dadosCRM.negocios.unshift(criado[0]);
-      return window.gcAprovarPropostaSGAE(criado[0].idnegocio);
+      return window.(criado[0].idnegocio);
     }
 
     carregarDadosCRM();
