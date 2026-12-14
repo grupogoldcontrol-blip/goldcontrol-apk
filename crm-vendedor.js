@@ -12,44 +12,61 @@
   let buscaContato = '';
   let dadosCRM = { clientes: [], negocios: [], tarefas: [], historico: [] };
 
+  // Captura automaticamente os cabeçalhos reais usados pelo próprio app
   const origFetch = window.fetch.bind(window);
   window.fetch = async function (input, init = {}) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     if (url.includes('supabase.co') && init.headers) {
-      if (init.headers instanceof Headers) init.headers.forEach((v, k) => { sbHeaders[k] = v; });
-      else Object.assign(sbHeaders, init.headers);
+      if (init.headers instanceof Headers) {
+        init.headers.forEach((v, k) => { if (k.toLowerCase() === 'apikey' || k.toLowerCase() === 'authorization') sbHeaders[k] = v; });
+      } else {
+        Object.keys(init.headers).forEach((k) => { if (k.toLowerCase() === 'apikey' || k.toLowerCase() === 'authorization') sbHeaders[k] = init.headers[k]; });
+      }
+      try { localStorage.setItem('gc_sb_headers_ok', JSON.stringify(sbHeaders)); } catch (e) {}
     }
     return origFetch(input, init);
   };
 
-
   async function verificarSessaoVendedorAtiva() {
-    if (vendedorAtual) return;
-    if (!sbHeaders.apikey) {
-      try { Object.assign(sbHeaders, JSON.parse(localStorage.getItem('gc_sb_headers_cache') || '{}')); } catch (e) {}
-    }
-    const textoTela = (document.body && document.body.innerText) || '';
-    if (!textoTela || !sbHeaders.apikey) return;
+    if (vendedorAtual || !document.body) return;
+    const textoTela = (document.body.innerText || '').toUpperCase();
+    if (!textoTela) return;
+
+    // Tenta recuperar o token da sessão do Supabase salva no navegador
+    try {
+      const salvo = JSON.parse(localStorage.getItem('gc_sb_headers_ok') || '{}');
+      if (salvo.apikey) Object.assign(sbHeaders, salvo);
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+          const authObj = JSON.parse(localStorage.getItem(k) || '{}');
+          if (authObj && authObj.access_token) {
+            sbHeaders['Authorization'] = 'Bearer ' + authObj.access_token;
+          }
+        }
+      }
+    } catch (e) {}
 
     try {
       const r = await origFetch(`${SUPABASE_URL}/rest/v1/tbtecnico?eh_vendedor=eq.true&select=*`, {
         method: 'GET',
-        headers: Object.assign({ 'Content-Type': 'application/json' }, sbHeaders)
+        headers: sbHeaders
       });
       if (r.ok) {
         const vendedores = await r.json();
-        const achado = Array.isArray(vendedores) && vendedores.find((v) => v.nome && textoTela.includes(v.nome.trim()));
+        const achado = Array.isArray(vendedores) && vendedores.find((v) => v.nome && textoTela.includes(v.nome.trim().toUpperCase()));
         if (achado) {
           vendedorAtual = achado;
-          localStorage.setItem('gc_vendedor_sessao', JSON.stringify(achado));
           iniciarModuloVendedor();
         }
       }
     } catch (e) {}
   }
 
-  setInterval(verificarSessaoVendedorAtiva, 1500);
-
+  const timerVerificacao = setInterval(() => {
+    if (vendedorAtual) { clearInterval(timerVerificacao); return; }
+    verificarSessaoVendedorAtiva();
+  }, 2000);
 
   function apiHeaders(prefer = 'return=representation') {
     return Object.assign({ 'Content-Type': 'application/json', 'Prefer': prefer }, sbHeaders);
