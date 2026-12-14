@@ -336,23 +336,79 @@
             <button onclick="window.gcAbrirModalCRM('nota')" style="padding:12px;border-radius:10px;border:1px solid #d1d5db;background:#f9fafb;text-align:left;font-weight:bold;">📝 Inserir Nota no Histórico</button>
           </div>
         </div>`;
-    } else if (tipo === 'cliente') {
-      area.innerHTML = `
-        <div style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99995;display:flex;align-items:center;justify-content:center;padding:16px;">
-          <div style="background:#fff;border-radius:12px;padding:18px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto;">
-            <strong style="font-size:16px;display:block;margin-bottom:12px;">Novo Cliente / Lead</strong>
-            <input id="crm-cli-nome" placeholder="Nome / Razão Social *" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-cli-fantasia" placeholder="Nome Fantasia / Apelido" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-cli-doc" placeholder="CNPJ ou CPF" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-cli-tel" placeholder="Telefone / WhatsApp" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-cli-end" placeholder="Endereço e Número" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #d1d5db;border-radius:8px;">
-            <input id="crm-cli-cid" placeholder="Cidade (ex.: Coromandel)" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:12px;border:1px solid #d1d5db;border-radius:8px;">
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              <button onclick="document.getElementById('gc-crm-modal-area').innerHTML=''" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;">Cancelar</button>
-              <button onclick="window.gcSalvarClienteCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar + GPS</button>
-            </div>
-          </div>
-        </div>`;
+  let ultimoCnpjConsultado = '';
+  window.gcAutoBuscarCNPJ = (valor) => {
+    const limpo = String(valor || '').replace(/\D/g, '');
+    if (limpo.length === 14 && limpo !== ultimoCnpjConsultado) {
+      ultimoCnpjConsultado = limpo;
+      window.gcConsultarCNPJManual();
+    }
+  };
+
+  window.gcConsultarCNPJManual = async () => {
+    const docInput = document.getElementById('crm-cli-doc');
+    const statusEl = document.getElementById('crm-cnpj-status');
+    const cnpj = String((docInput && docInput.value) || '').replace(/\D/g, '');
+    if (cnpj.length !== 14) {
+      if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#dc2626'; statusEl.textContent = 'Digite os 14 números do CNPJ para consultar.'; }
+      return;
+    }
+
+    if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#1e3a8a'; statusEl.textContent = 'Consultando dados na Receita Federal...'; }
+
+    try {
+      const r = await origFetch(`https://brasilapi.com.br{cnpj}`);
+      if (!r.ok) throw new Error('CNPJ não encontrado na base.');
+      const d = await r.json();
+
+      document.getElementById('crm-cli-nome').value = d.razao_social || '';
+      document.getElementById('crm-cli-fantasia').value = d.nome_fantasia || d.razao_social || '';
+      const tel = [d.ddd_telefone_1, d.ddd_telefone_2].find((t) => t && t.trim()) || '';
+      if (tel) document.getElementById('crm-cli-tel').value = tel.trim();
+      if (d.email) document.getElementById('crm-cli-email').value = d.email.toLowerCase();
+      if (d.cep) document.getElementById('crm-cli-cep').value = String(d.cep).replace(/\D/g, '');
+      const endCompleto = [d.logradouro, d.numero, d.complemento].filter(Boolean).join(', ');
+      if (endCompleto) document.getElementById('crm-cli-end').value = endCompleto;
+      if (d.bairro) document.getElementById('crm-cli-bairro').value = d.bairro;
+      if (d.municipio) document.getElementById('crm-cli-cid').value = d.municipio;
+
+      if (statusEl) {
+        statusEl.style.color = '#15803d';
+        statusEl.textContent = `✓ Dados carregados (${d.descricao_situacao_cadastral || 'ATIVA'})`;
+      }
+    } catch (e) {
+      if (statusEl) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = 'Não foi possível consultar agora. Preencha manualmente.';
+      }
+    }
+  };
+
+  window.gcSalvarClienteCRM = async () => {
+    const nome = document.getElementById('crm-cli-nome').value.trim();
+    if (!nome) return alert('Informe o Nome / Razão Social.');
+    let rota_mapa = '';
+    try {
+      const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 6000 }));
+      rota_mapa = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
+    } catch (e) {}
+    await apiPost('tbcliente', {
+      idempresa: vendedorAtual.idempresa || 1,
+      nome,
+      fantasia: document.getElementById('crm-cli-fantasia').value.trim() || nome,
+      cpfcnpj: document.getElementById('crm-cli-doc').value.trim(),
+      telefone: document.getElementById('crm-cli-tel').value.trim(),
+      email: (document.getElementById('crm-cli-email') && document.getElementById('crm-cli-email').value.trim()) || '',
+      cep: (document.getElementById('crm-cli-cep') && document.getElementById('crm-cli-cep').value.trim()) || '',
+      endereco: document.getElementById('crm-cli-end').value.trim(),
+      bairro: (document.getElementById('crm-cli-bairro') && document.getElementById('crm-cli-bairro').value.trim()) || '',
+      cidade: document.getElementById('crm-cli-cid').value.trim(),
+      rota_mapa
+    });
+    document.getElementById('gc-crm-modal-area').innerHTML = '';
+    carregarDadosCRM();
+  };
+
     } else if (tipo === 'negocio') {
       area.innerHTML = `
         <div style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99995;display:flex;align-items:center;justify-content:center;padding:16px;">
@@ -404,6 +460,55 @@
     }
   };
 
+  let ultimoCnpjConsultado = '';
+  window.gcAutoBuscarCNPJ = (valor) => {
+    const limpo = String(valor || '').replace(/\D/g, '');
+    if (limpo.length === 14 && limpo !== ultimoCnpjConsultado) {
+      ultimoCnpjConsultado = limpo;
+      window.gcConsultarCNPJManual();
+    }
+  };
+
+  window.gcConsultarCNPJManual = async () => {
+    const docInput = document.getElementById('crm-cli-doc');
+    const statusEl = document.getElementById('crm-cnpj-status');
+    const cnpj = String((docInput && docInput.value) || '').replace(/\D/g, '');
+    if (cnpj.length !== 14) {
+      if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#dc2626'; statusEl.textContent = 'Digite os 14 números do CNPJ para consultar.'; }
+      return;
+    }
+
+    if (statusEl) { statusEl.style.display = 'block'; statusEl.style.color = '#1e3a8a'; statusEl.textContent = 'Consultando dados na Receita Federal...'; }
+
+    try {
+      const apiUrl = 'https://brasilapi.com.br' + '/api/cnpj/v1/' + cnpj;
+      const r = await origFetch(apiUrl);
+      if (!r.ok) throw new Error('CNPJ não encontrado na base.');
+      const d = await r.json();
+
+      document.getElementById('crm-cli-nome').value = d.razao_social || '';
+      document.getElementById('crm-cli-fantasia').value = d.nome_fantasia || d.razao_social || '';
+      const tel = [d.ddd_telefone_1, d.ddd_telefone_2].find((t) => t && t.trim()) || '';
+      if (tel) document.getElementById('crm-cli-tel').value = tel.trim();
+      if (d.email) document.getElementById('crm-cli-email').value = d.email.toLowerCase();
+      if (d.cep) document.getElementById('crm-cli-cep').value = String(d.cep).replace(/\D/g, '');
+      const endCompleto = [d.logradouro, d.numero, d.complemento].filter(Boolean).join(', ');
+      if (endCompleto) document.getElementById('crm-cli-end').value = endCompleto;
+      if (d.bairro) document.getElementById('crm-cli-bairro').value = d.bairro;
+      if (d.municipio) document.getElementById('crm-cli-cid').value = d.municipio;
+
+      if (statusEl) {
+        statusEl.style.color = '#15803d';
+        statusEl.textContent = `✓ Dados carregados (${d.descricao_situacao_cadastral || 'ATIVA'})`;
+      }
+    } catch (e) {
+      if (statusEl) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = 'Não foi possível consultar agora. Preencha manualmente.';
+      }
+    }
+  };
+
   window.gcSalvarClienteCRM = async () => {
     const nome = document.getElementById('crm-cli-nome').value.trim();
     if (!nome) return alert('Informe o Nome / Razão Social.');
@@ -418,13 +523,17 @@
       fantasia: document.getElementById('crm-cli-fantasia').value.trim() || nome,
       cpfcnpj: document.getElementById('crm-cli-doc').value.trim(),
       telefone: document.getElementById('crm-cli-tel').value.trim(),
+      email: (document.getElementById('crm-cli-email') && document.getElementById('crm-cli-email').value.trim()) || '',
+      cep: (document.getElementById('crm-cli-cep') && document.getElementById('crm-cli-cep').value.trim()) || '',
       endereco: document.getElementById('crm-cli-end').value.trim(),
+      bairro: (document.getElementById('crm-cli-bairro') && document.getElementById('crm-cli-bairro').value.trim()) || '',
       cidade: document.getElementById('crm-cli-cid').value.trim(),
       rota_mapa
     });
     document.getElementById('gc-crm-modal-area').innerHTML = '';
     carregarDadosCRM();
   };
+
 
   window.gcSalvarNegocioCRM = async () => {
     const idcliente = parseInt(document.getElementById('crm-neg-cli').value, 10);
