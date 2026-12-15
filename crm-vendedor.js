@@ -1323,11 +1323,12 @@
       const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 6000 }));
       rota_mapa = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
     } catch (e) {}
-
-      const novo = await apiPost('tbcliente', {
+    const idclienteTemp = Math.floor(800000 + Math.random() * 190000);
+    const novo = await apiPost('tbcliente', {
+      idcliente: idclienteTemp,
       idempresa: vendedorAtual.idempresa || 1,
       nome,
-      fantasia,
+       fantasia,
       cpfcnpj,
       telefone: celular || telefone,
       endereco,
