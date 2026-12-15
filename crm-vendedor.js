@@ -1776,7 +1776,6 @@ setInterval(() => {
       ultimoServicoAplicadoTec = '';
     }
   };
-
   document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'crm-neg-tit') gcAtualizarCamposTecnicosUI();
   });
