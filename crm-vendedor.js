@@ -1651,5 +1651,4 @@ function renderizarCRM() {
     try { sessionStorage.clear(); } catch (e) {}
     window.location.href = window.location.origin + window.location.pathname + '?login=1';
   };
-}
 })();
