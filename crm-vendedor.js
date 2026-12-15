@@ -1324,21 +1324,23 @@
       rota_mapa = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
     } catch (e) {}
 
-    const endCompleto = [endereco, numero ? 'Nº ' + numero : '', bairro, complemento].filter(Boolean).join(', ');
-    const obsPack = JSON.stringify({ resp: responsavel, cep, end: endereco, num: numero, comp: complemento, bairro, tel: telefone, cel: celular, obs: observacao });
-
-    const novo = await apiPost('tbcliente', {
+      const novo = await apiPost('tbcliente', {
       idempresa: vendedorAtual.idempresa || 1,
       nome,
       fantasia,
       cpfcnpj,
       telefone: celular || telefone,
-      endereco: endCompleto,
+      endereco,
+      nr_endereco: numero,
+      bairro,
+      cep,
       cidade,
+      complemento,
       email,
       rota_mapa,
-      observacao: obsPack
+      origem_registro: 'APP'
     });
+
 
     if (novo) {
       window.gcFecharModalCRM();
