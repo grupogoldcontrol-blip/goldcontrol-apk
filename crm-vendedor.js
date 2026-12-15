@@ -1409,16 +1409,11 @@ function renderizarCRM() {
       alert('Erro ao salvar cliente no Supabase.');
     }
   };
-
-  window.gcBuscarCEPCrm = async (cep) => {
-    const limpo = String(cep || '').replace(/\D/g, '');
-    if (limpo.length !== 8) return;
-    try {
   window.gcBuscarCEPCrm = async (cep) => {
     const limpa = String(cep || '').replace(/\D/g, '');
     if (limpa.length !== 8) return;
     try {
-      const r = await origFetch('https://viacep.com.br' + limpa + '/json/');
+         const r = await origFetch('https://viacep.com.br/ws/' + limpa + '/json/');
       const d = await r.json();
       if (!d.erro) {
         if (d.logradouro) document.getElementById('crm-cli-end').value = d.logradouro;
@@ -1427,7 +1422,6 @@ function renderizarCRM() {
       }
     } catch (e) {}
   };
-
   window.gcSalvarNegocioCRM = async () => {
     const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-neg-cli').value);
     if (!idcliente) return alert('Selecione um cliente válido da lista.');
@@ -1526,7 +1520,6 @@ function renderizarCRM() {
     if (!destino) return alert('Este cliente ainda não possui endereço ou coordenadas GPS cadastradas.');
     window.open('https://google.com' + encodeURIComponent(destino), '_blank');
   };
-
   window.gcVoltarParaContatoCRM = async (idnegocio) => {
     if (!confirm('Deseja devolver este negócio para a etapa CONTATO?')) return;
     await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO', motivo_perdido: null });
