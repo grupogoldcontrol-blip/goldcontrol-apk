@@ -1479,17 +1479,17 @@
     const tit = document.getElementById('crm-campos-tecnicos-titulo');
     const wrapIscas = document.getElementById('crm-tec-portaiscas-wrap');
     if (!titInput || !box) return;
-    const txt = String(titInput.value || '').trim();
-    if (txt.length > 2) {
+    const servInputs = Array.from(document.querySelectorAll('.crm-serv-nome')).map((i) => i.value.trim()).filter(Boolean);
+    const nomeCompleto = servInputs.length ? servInputs.join(' + ') : String(titInput.value || '').split('(')[0].trim();
+    if (nomeCompleto.length > 3) {
       box.style.display = 'block';
-      if (tit) tit.textContent = '📋 ' + txt.split('(')[0].trim();
-      const isRoedorOuMosca = /rato|roedor|desratiza|mosca|mosquito|armadilha|isca/i.test(txt);
+      if (tit) tit.textContent = '📋 ' + nomeCompleto;
+      const isRoedorOuMosca = /rato|roedor|desratiza|mosca|mosquito|armadilha|isca/i.test(nomeCompleto);
       if (wrapIscas) wrapIscas.style.display = isRoedorOuMosca ? 'block' : 'none';
     } else {
       box.style.display = 'none';
     }
   };
-
   document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'crm-neg-tit') gcAtualizarCamposTecnicosUI();
   });
