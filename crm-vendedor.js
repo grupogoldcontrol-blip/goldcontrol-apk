@@ -293,37 +293,28 @@
             <div style="background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,.06);border-left:4px solid ${t.concluida ? '#15803d' : '#eab308'};">
               <div style="display:flex;justify-content:space-between;font-size:12px;color:#6b7280;">
                 <span><strong>${t.tipo}</strong> • Prazo: ${dataBR(t.data_agendamento)}</span>
-                ${!t.concluida ? `<button onclick="window.gcConcluirTarefa(${t.idtarefa}, ${t.idcliente})" style="background:#15803d;color:#fff;border:0;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:bold;">Finalizar + GPS</button>` : '<span style="color:#15803d;font-weight:bold;">Concluída</span>'}
+                               ${!t.concluida ? `<button onclick="window.gcConcluirTarefa(${t.idtarefa}, ${t.idcliente})" style="background:#15803d;color:#fff;border:0;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:bold;">Finalizar + GPS</button>` : '<span style="color:#15803d;font-weight:bold;font-size:11px;">✓ Feita</span>'}
               </div>
               <div style="font-weight:bold;font-size:14px;margin-top:4px;">${nomeCliente(t.idcliente)}</div>
               ${t.descricao ? `<div style="font-size:12px;color:#4b5563;margin-top:4px;">${t.descricao}</div>` : ''}
+              <div style="display:flex;gap:6px;margin-top:8px;">
+                <button onclick="window.gcAbrirStatusContatoCRM(${t.idcliente})" style="flex:1;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;">📊 Definir Etapa / Proposta</button>
+              </div>
             </div>
+
           `).join('') || '<div style="text-align:center;color:#9ca3af;padding:30px;">Nenhuma tarefa nesta aba.</div>'}
         </div>`;
     } else if (abaAtiva === 'contatos') {
-      const filtrados = dadosCRM.clientes.filter((c) => !buscaContato || (c.nome + ' ' + (c.fantasia || '') + ' ' + (c.cpfcnpj || '')).toLowerCase().includes(buscaContato.toLowerCase()));
       conteudo = `
         <div style="padding:14px;">
           <div style="display:flex;gap:8px;margin-bottom:12px;">
             <input id="gc-busca-cli" value="${buscaContato}" oninput="window.gcFiltrarClientes(this.value)" placeholder="Buscar cliente Gold Control / Lead..." style="flex:1;padding:10px;border-radius:8px;border:1px solid #d1d5db;font-size:14px;">
             <button onclick="window.gcAbrirModalCRM('cliente')" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:0 14px;font-weight:bold;font-size:13px;">+ Novo</button>
           </div>
-          ${filtrados.slice(0, 60).map((c) => `
-            <div onclick="window.gcAbrirStatusContatoCRM(${c.idcliente})" style="background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.07);cursor:pointer;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div style="font-weight:bold;font-size:14px;">${c.fantasia || c.nome}</div>
-                <span style="font-size:11px;color:#15803d;font-weight:bold;">Status ▾</span>
-              </div>
-              <div style="font-size:12px;color:#6b7280;margin-top:2px;">${c.cpfcnpj || 'Sem CNPJ/CPF'} • ${c.cidade || ''}</div>
-              <div onclick="event.stopPropagation()" style="display:flex;gap:6px;margin-top:8px;">
-                <button onclick="window.gcAbrirStatusContatoCRM(${c.idcliente})" style="flex:1;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;">+ Status Negócio</button>
-                <button onclick="window.gcAbrirModalCRM('tarefa', ${c.idcliente})" style="flex:1;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;">+ Visita</button>
-                ${c.rota_mapa ? `<a href="geo:0,0?q=${c.rota_mapa}" style="background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:bold;text-decoration:none;">Mapa</a>` : ''}
-              </div>
-            </div>
-          `).join('')}
+          <div id="gc-lista-contatos-wrap">${window.gcRenderListaContatosHTML()}</div>
         </div>`;
     } else if (abaAtiva === 'negocios') {
+
       const etapas = [
         { id: 'CONTATO', label: 'Contato' },
         { id: 'PROPOSTA', label: 'Proposta' },
@@ -374,6 +365,8 @@
         <div style="display:flex;gap:6px;">
           <button onclick="window.gcAlternarModoSistema('TECNICO')" style="background:#1e3a8a;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:bold;">🔧 Técnico</button>
           <button onclick="carregarDadosCRM()" style="background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;">Atualizar</button>
+          <button onclick="window.gcSairDoSistemaCRM()" style="background:#dc2626;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:bold;">Sair</button>
+
         </div>
       </div>
       <div style="flex:1;overflow-y:auto;padding-bottom:75px;">${conteudo}</div>
@@ -391,7 +384,35 @@
   window.gcNavegarCRM = (aba) => { abaAtiva = aba; renderizarCRM(); };
   window.gcMudarAbaTarefas = (aba) => { abaTarefasAtiva = aba; renderizarCRM(); };
   window.gcMudarEtapaFunil = (et) => { etapaFunilAtiva = et; renderizarCRM(); };
-  window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
+   window.gcRenderListaContatosHTML = () => {
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const termo = norm(buscaContato);
+    const filtrados = dadosCRM.clientes.filter((c) => !termo || norm((c.fantasia || '') + ' ' + (c.nome || '') + ' ' + (c.cpfcnpj || '')).includes(termo));
+    if (!filtrados.length) return '<div style="text-align:center;color:#9ca3af;padding:24px;font-size:13px;">Nenhum cliente encontrado.</div>';
+    return '<div style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.07);">' +
+      filtrados.slice(0, 80).map((c) => `
+        <div onclick="window.gcAbrirStatusContatoCRM(${c.idcliente})" style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #f3f4f6;cursor:pointer;">
+          <span style="font-size:18px;color:#6b7280;">🏢</span>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;color:#111827;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.fantasia || c.nome}</div>
+            ${c.cidade ? `<div style="font-size:11px;color:#9ca3af;">${c.cidade}</div>` : ''}
+          </div>
+          <span style="font-size:11px;color:#15803d;font-weight:bold;">Etapa ›</span>
+        </div>
+      `).join('') +
+    '</div>';
+  };
+
+  window.gcFiltrarClientes = (txt) => {
+    buscaContato = txt;
+    const wrap = document.getElementById('gc-lista-contatos-wrap');
+    if (wrap) {
+      wrap.innerHTML = window.gcRenderListaContatosHTML();
+    } else {
+      renderizarCRM();
+    }
+  };
+
 
   window.gcAbrirStatusContatoCRM = (idcliente, origemTexto = '') => {
     const area = document.getElementById('gc-crm-modal-area');
@@ -783,7 +804,7 @@
       datahora_agendado: new Date().toISOString()
     });
     const idosGerada = Array.isArray(novaOs) && novaOs[0] ? novaOs[0].idos : null;
-    await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'GANHO', idos_gerada: idosGerada, atualizado_em: new Date().toISOString() });
+      await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'GANHO', idos_gerada: null, atualizado_em: new Date().toISOString() });
     await apiPost('tbcrm_historico', { idcliente: neg.idcliente, idnegocio, idvendedor: vendedorAtual.idtecnico, tipo: 'GANHO', comentario: `Proposta aprovada (${moeda(neg.valor_estimado)}) e enviada ao Gold Control.` });
     alert('Proposta aprovada e enviada ao Gold Control!');
     carregarDadosCRM();
@@ -843,6 +864,8 @@
     }
   };
   window.gcObterIdClientePorTexto = (texto) => {
+        const hid = document.getElementById('crm-neg-cli-id');
+    if (hid && hid.value) return parseInt(hid.value, 10);
     const limpo = String(texto || '').trim().toLowerCase();
     if (!limpo) return null;
     const achado = dadosCRM.clientes.find((c) => {
@@ -991,14 +1014,42 @@
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
 
-        const cliPre = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idclientePre));
-    const valorPre = cliPre ? ((cliPre.fantasia || cliPre.nome) + (cliPre.cpfcnpj ? ' - ' + cliPre.cpfcnpj : '')) : '';
-    const datalistClientes = '<datalist id="gc-lista-clientes">' +
-      dadosCRM.clientes.map((c) => {
-        const label = (c.fantasia || c.nome) + (c.cpfcnpj ? ' - ' + c.cpfcnpj : '');
-        return '<option value="' + label.replace(/"/g, '&quot;') + '"></option>';
-      }).join('') +
-    '</datalist>';
+    const cliPre = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idclientePre));
+    const valorPre = cliPre ? (cliPre.fantasia || cliPre.nome) : '';
+    const idPre = cliPre ? cliPre.idcliente : '';
+    const datalistClientes =
+      '<div style="position:relative;margin-bottom:8px;">' +
+        '<input type="hidden" id="crm-neg-cli-id" value="' + idPre + '">' +
+        '<input id="crm-neg-cli" value="' + valorPre.replace(/"/g, '&quot;') + '" onfocus="window.gcFiltrarDropClienteCRM(this)" oninput="window.gcFiltrarDropClienteCRM(this)" onblur="setTimeout(()=>{const d=document.getElementById(\'gc-drop-cli-crm\');if(d)d.style.display=\'none\';},220)" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;">' +
+        '<div id="gc-drop-cli-crm" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:99999;background:#fff;border:1px solid #d1d5db;border-radius:10px;max-height:200px;overflow-y:auto;box-shadow:0 8px 20px rgba(0,0,0,.18);"></div>' +
+      '</div>';
+
+    window.gcFiltrarDropClienteCRM = (inp) => {
+      const drop = document.getElementById('gc-drop-cli-crm');
+      const hid = document.getElementById('crm-neg-cli-id');
+      if (hid) hid.value = '';
+      if (!drop) return;
+      const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const termo = norm(inp.value);
+      const lista = dadosCRM.clientes.filter((c) => !termo || norm((c.fantasia || '') + ' ' + (c.nome || '') + ' ' + (c.cpfcnpj || '')).includes(termo));
+      drop.innerHTML = lista.length
+        ? lista.slice(0, 60).map((c) => {
+            const nm = (c.fantasia || c.nome || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            return `<div onmousedown="window.gcSelecionarDropClienteCRM(${c.idcliente}, '${nm}')" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #f3f4f6;cursor:pointer;"><span style="color:#6b7280;font-size:16px;">🏢</span><span style="font-size:14px;color:#111827;">${c.fantasia || c.nome}</span></div>`;
+          }).join('')
+        : '<div style="padding:10px;font-size:12px;color:#9ca3af;">Nenhum cliente encontrado</div>';
+      drop.style.display = 'block';
+    };
+
+    window.gcSelecionarDropClienteCRM = (id, nome) => {
+      const inp = document.getElementById('crm-neg-cli');
+      const hid = document.getElementById('crm-neg-cli-id');
+      const drop = document.getElementById('gc-drop-cli-crm');
+      if (inp) inp.value = nome;
+      if (hid) hid.value = id;
+      if (drop) drop.style.display = 'none';
+    };
+
 
 
     const overlayStyle = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -1049,7 +1100,6 @@
           '<div style="' + boxStyle + '">' +
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Nova Proposta / Negócio</strong>' +
             datalistClientes +
-            '<input id="crm-neg-cli" list="gc-lista-clientes" value="' + valorPre + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
             '<div style="font-size:12px;font-weight:bold;color:#374151;margin:4px 0;">Serviços (Modo de Aplicação Gold Control):</div>' +
             '<div id="crm-neg-lista-servicos" style="margin-bottom:6px;"></div>' +
             '<button type="button" onclick="window.gcAdicionarLinhaServicoCRM()" style="width:100%;padding:7px;margin-bottom:8px;border:1px dashed #15803d;background:#f0fdf4;color:#15803d;border-radius:8px;font-size:12px;font-weight:bold;">+ Adicionar Modo Aplicação</button>' +
@@ -1222,4 +1272,21 @@
     window.gcFecharModalCRM();
     carregarDadosCRM();
   };
+    window.gcSairDoSistemaCRM = () => {
+    if (!confirm('Deseja sair do usuário atual? Seus dados offline continuam salvos no aparelho.')) return;
+    const chavesSessao = ['gc_tecnico', 'gc_usuario', 'usuario_logado', 'tecnico_logado', 'gc_vendedor', 'gc_sessao', 'gc_modo_sistema'];
+    chavesSessao.forEach((k) => {
+      try { localStorage.removeItem(k); } catch (e) {}
+      try { sessionStorage.removeItem(k); } catch (e) {}
+    });
+    const root = document.getElementById('gc-crm-root');
+    if (root) root.style.display = 'none';
+    const btnSairTecnico = document.querySelector('[onclick*="sair" i], [onclick*="logout" i]');
+    if (btnSairTecnico) {
+      btnSairTecnico.click();
+    } else {
+      window.location.reload();
+    }
+  };
+
 })();
