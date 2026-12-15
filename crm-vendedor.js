@@ -598,12 +598,12 @@
         '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Desconto</div><input id="crm-neg-desconto" type="number" step="0.01" value="0.00" oninput="window.gcRecalcularTotalPropostaCRM()" style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;font-weight:bold;text-align:right;font-size:12px;"></div>',
         '<div><div style="font-size:10px;font-weight:bold;color:#1e3a8a;">Total</div><input id="crm-neg-val" type="number" step="0.01" value="' + (neg ? Number(neg.valor_estimado || 0).toFixed(2) : '0.00') + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:right;font-size:12px;"></div>',
       '</div>',
-            '<div id="crm-campos-tecnicos-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;">' +
+            '<div id="crm-campos-tecnicos-box" style="display:block;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;">' +
         '<div id="crm-campos-tecnicos-titulo" style="font-size:12px;font-weight:bold;color:#1e3a8a;margin-bottom:6px;">📋 Dados Técnicos / Pragas</div>' +
         '<input id="crm-tec-pragas" placeholder="Pragas encontradas ou verificadas" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
         '<input id="crm-tec-areaint" placeholder="Descrição Área Interna" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
         '<input id="crm-tec-areaext" placeholder="Descrição Área Externa" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
-        '<div id="crm-tec-portaiscas-wrap" style="display:none;">' +
+        '<div id="crm-tec-portaiscas-wrap" style="display:block;">' +
           '<textarea id="crm-tec-portaiscas" rows="2" placeholder="Relação de Portas iscas e armadilhas (quantidades, locais...)" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;font-size:12px;margin-bottom:6px;resize:vertical;"></textarea>' +
         '</div>' +
       '</div>',
@@ -1268,12 +1268,12 @@
               '<option value="GANHO">Etapa: Ganho</option>' +
               '<option value="PERDIDO">Etapa: Perdido</option>' +
         '</select>' +
-          '<div id="crm-campos-tecnicos-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:8px;">' +
+          '<div id="crm-campos-tecnicos-box" style="display:block;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:8px;">' +
           '<div id="crm-campos-tecnicos-titulo" style="font-size:12px;font-weight:bold;color:#1e3a8a;margin-bottom:6px;">📋 Dados Técnicos / Pragas</div>' +
           '<input id="crm-tec-pragas" placeholder="Pragas encontradas ou verificadas" style="' + inpStyle + 'margin-bottom:6px;">' +
           '<input id="crm-tec-areaint" placeholder="Descrição Área Interna" style="' + inpStyle + 'margin-bottom:6px;">' +
           '<input id="crm-tec-areaext" placeholder="Descrição Área Externa" style="' + inpStyle + 'margin-bottom:6px;">' +
-          '<div id="crm-tec-portaiscas-wrap" style="display:none;">' +
+          '<div id="crm-tec-portaiscas-wrap" style="display:block;">' +
             '<textarea id="crm-tec-portaiscas" rows="2" placeholder="Relação de Portas iscas e armadilhas (quantidades, locais...)" style="' + inpStyle + 'border-color:#f59e0b;background:#fffbeb;resize:vertical;margin-bottom:0;"></textarea>' +
           '</div>' +
         '</div>' +
@@ -1485,16 +1485,15 @@
       box.style.display = 'block';
       if (tit) tit.textContent = '📋 ' + nomeCompleto;
       const isRoedorOuMosca = /rato|roedor|desratiza|mosca|mosquito|armadilha|isca/i.test(nomeCompleto);
-      if (wrapIscas) wrapIscas.style.display = isRoedorOuMosca ? 'block' : 'none';
+      if (wrapIscas) wrapIscas.style.display = 'block';
     } else {
-      box.style.display = 'none';
+     box.style.display = 'block';
     }
   };
   document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'crm-neg-tit') gcAtualizarCamposTecnicosUI();
   });
   setInterval(gcAtualizarCamposTecnicosUI, 400);
-
   window.gcSairDoSistemaCRM = () => {
     if (!confirm('Deseja sair do usuário atual? Para entrar novamente será necessário informar seu E-mail/Usuário e Senha.')) return;
     try { localStorage.clear(); } catch (e) {}
