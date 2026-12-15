@@ -309,13 +309,16 @@
             <button onclick="window.gcAbrirModalCRM('cliente')" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:0 14px;font-weight:bold;font-size:13px;">+ Novo</button>
           </div>
           ${filtrados.slice(0, 60).map((c) => `
-            <div style="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.05);">
-              <div style="font-weight:bold;font-size:14px;">${c.fantasia || c.nome}</div>
+            <div onclick="window.gcAbrirStatusContatoCRM(${c.idcliente})" style="background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.07);cursor:pointer;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div style="font-weight:bold;font-size:14px;">${c.fantasia || c.nome}</div>
+                <span style="font-size:11px;color:#15803d;font-weight:bold;">Status ▾</span>
+              </div>
               <div style="font-size:12px;color:#6b7280;margin-top:2px;">${c.cpfcnpj || 'Sem CNPJ/CPF'} • ${c.cidade || ''}</div>
-              <div style="display:flex;gap:8px;margin-top:8px;">
-                <button onclick="window.gcAbrirModalCRM('negocio', ${c.idcliente})" style="background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;">+ Proposta</button>
-                <button onclick="window.gcAbrirModalCRM('tarefa', ${c.idcliente})" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;">+ Visita</button>
-                ${c.rota_mapa ? `<a href="geo:${c.rota_mapa}?q=${c.rota_mapa}" style="background:#fef3c7;color:#92400e;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;text-decoration:none;">Mapa</a>` : ''}
+              <div onclick="event.stopPropagation()" style="display:flex;gap:6px;margin-top:8px;">
+                <button onclick="window.gcAbrirStatusContatoCRM(${c.idcliente})" style="flex:1;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;">+ Status Negócio</button>
+                <button onclick="window.gcAbrirModalCRM('tarefa', ${c.idcliente})" style="flex:1;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;">+ Visita</button>
+                ${c.rota_mapa ? `<a href="geo:0,0?q=${c.rota_mapa}" style="background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:bold;text-decoration:none;">Mapa</a>` : ''}
               </div>
             </div>
           `).join('')}
@@ -341,15 +344,22 @@
           </div>
           ${listaNeg.map((n) => `
             <div style="background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.07);">
-              <div style="font-weight:bold;font-size:14px;color:#111827;">${n.titulo}</div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                <div style="font-weight:bold;font-size:14px;color:#111827;">${n.titulo}</div>
+                <span style="font-size:10px;padding:2px 6px;border-radius:999px;background:#f3f4f6;color:#374151;font-weight:bold;white-space:nowrap;">${n.tipo_documento === 'VISTORIA' ? 'Vistoria' : 'Proposta'}</span>
+              </div>
               <div style="font-size:12px;color:#6b7280;margin-top:2px;">${nomeCliente(n.idcliente)}</div>
+              ${n.hora_inicio ? `<div style="font-size:11px;color:#4b5563;margin-top:3px;">⏱️ Início: ${dataBR(n.hora_inicio)}${n.hora_fim ? ' • Fim: ' + dataBR(n.hora_fim) : ''}</div>` : ''}
+              ${n.nome_assinante ? `<div style="font-size:11px;color:#15803d;margin-top:2px;">✍️ Assinado por: <strong>${n.nome_assinante}</strong></div>` : ''}
               <div style="font-size:14px;font-weight:bold;color:#15803d;margin-top:6px;">${moeda(n.valor_estimado)}</div>
-              ${n.etapa !== 'GANHO' ? `
-                <div style="display:flex;gap:8px;margin-top:10px;">
-                  <button onclick="window.gcAprovarPropostaGoldContro(${n.idnegocio})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:7px;font-size:12px;font-weight:bold;">Aprovar → Enviar p/ Gold Control</button>
+              <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+                <button onclick="window.gcAbrirArquivosNegocioCRM(${n.idnegocio})" style="background:#f3f4f6;color:#111827;border:1px solid #d1d5db;border-radius:6px;padding:7px 10px;font-size:12px;font-weight:bold;">📁 Arquivos</button>
+                ${n.etapa !== 'GANHO' ? `
+                  <button onclick="window.gcAbrirVistoriaPropostaCRM(${n.idnegocio}, ${n.idcliente})" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:7px 10px;font-size:12px;font-weight:bold;">✍️ Vistoria / Assinar</button>
+                  <button onclick="window.gcAprovarPropostaGoldControl(${n.idnegocio})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:7px;font-size:12px;font-weight:bold;">✓ Ganho → Gold Control</button>
                   <button onclick="window.gcMarcarPerdido(${n.idnegocio})" style="background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:7px 10px;font-size:12px;font-weight:bold;">Perdido</button>
-                </div>
-              ` : '<div style="margin-top:8px;font-size:11px;color:#15803d;font-weight:bold;">✓ Enviado para Orçamento/Agendamento Gold Control</div>'}
+                ` : '<div style="flex:1;align-self:center;font-size:11px;color:#15803d;font-weight:bold;">✓ Enviado Gold Control</div>'}
+              </div>
             </div>
           `).join('') || '<div style="text-align:center;color:#9ca3af;padding:30px;">Nenhum negócio nesta etapa.</div>'}
         </div>`;
@@ -361,11 +371,10 @@
           <div style="font-weight:bold;font-size:16px;">Gold Control CRM</div>
           <div style="font-size:11px;opacity:.9;">Vendedor: ${vendedorAtual.nome}</div>
         </div>
-               <div style="display:flex;gap:6px;">
+        <div style="display:flex;gap:6px;">
           <button onclick="window.gcAlternarModoSistema('TECNICO')" style="background:#1e3a8a;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:bold;">🔧 Técnico</button>
           <button onclick="carregarDadosCRM()" style="background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;">Atualizar</button>
         </div>
-
       </div>
       <div style="flex:1;overflow-y:auto;padding-bottom:75px;">${conteudo}</div>
       <div style="position:fixed;bottom:0;left:0;right:0;height:62px;background:#fff;border-top:1px solid #e5e7eb;display:grid;grid-template-columns:1fr 1fr 56px 1fr 1fr;align-items:center;text-align:center;">
@@ -384,7 +393,78 @@
   window.gcMudarEtapaFunil = (et) => { etapaFunilAtiva = et; renderizarCRM(); };
   window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
 
-   window.gcConcluirTarefa = async (idtarefa, idcliente) => {
+  window.gcAbrirStatusContatoCRM = (idcliente, origemTexto = '') => {
+    const area = document.getElementById('gc-crm-modal-area');
+    if (!area) return;
+    const cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
+    const nome = cli ? (cli.fantasia || cli.nome) : 'Cliente';
+    const negExistente = dadosCRM.negocios.find((n) => String(n.idcliente) === String(idcliente) && !['GANHO', 'PERDIDO'].includes(n.etapa));
+    const idneg = negExistente ? negExistente.idnegocio : 0;
+
+    area.innerHTML = `
+      <div onclick="if(event.target===this)window.gcFecharModalCRM()" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:400px;">
+          <strong style="font-size:16px;display:block;margin-bottom:4px;">Definir Etapa do Negócio</strong>
+          <div style="font-size:13px;color:#374151;margin-bottom:12px;">Cliente: <strong>${nome}</strong>${origemTexto ? `<br><span style="color:#15803d;font-size:12px;">${origemTexto}</span>` : ''}</div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button type="button" onclick="window.gcDefinirEtapaContatoCRM(${idcliente}, ${idneg}, 'CONTATO')" style="padding:11px;border-radius:8px;border:1px solid #d1d5db;background:#f9fafb;font-weight:bold;text-align:left;">🟡 Em Andamento (Contato)</button>
+            <button type="button" onclick="window.gcAbrirVistoriaPropostaCRM(${idneg}, ${idcliente})" style="padding:11px;border-radius:8px;border:1px solid #93c5fd;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:left;">📄 Envio de Proposta / Vistoria Técnica (Assinatura)</button>
+            <button type="button" onclick="window.gcDefinirEtapaContatoCRM(${idcliente}, ${idneg}, 'GANHO')" style="padding:11px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;text-align:left;">✅ Ganho (Enviar para Gold Control)</button>
+            <button type="button" onclick="window.gcDefinirEtapaContatoCRM(${idcliente}, ${idneg}, 'PERDIDO')" style="padding:11px;border-radius:8px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-weight:bold;text-align:left;">❌ Perdido</button>
+            <button type="button" onclick="window.gcFecharModalCRM()" style="padding:9px;border-radius:8px;border:0;background:#e5e7eb;margin-top:4px;">Fechar</button>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  window.gcDefinirEtapaContatoCRM = async (idcliente, idnegocio, novaEtapa) => {
+    window.gcFecharModalCRM();
+    if (novaEtapa === 'PERDIDO') {
+      const motivo = prompt('Motivo da perda (ex.: Preço, Concorrência, Sem retorno):') || 'Não informado';
+      if (idnegocio) {
+        await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO', motivo_perda: motivo });
+      } else {
+        await apiPost('tbcrm_negocio', {
+          idempresa: vendedorAtual.idempresa || 1,
+          idcliente,
+          idvendedor: vendedorAtual.idtecnico,
+          titulo: 'Contato / Negócio Perdido',
+          etapa: 'PERDIDO',
+          valor_estimado: 0,
+          motivo_perda: motivo
+        });
+      }
+      etapaFunilAtiva = 'PERDIDO';
+      abaAtiva = 'negocios';
+      return carregarDadosCRM();
+    }
+
+    let idAlvo = idnegocio;
+    if (!idAlvo) {
+      const criado = await apiPost('tbcrm_negocio', {
+        idempresa: vendedorAtual.idempresa || 1,
+        idcliente,
+        idvendedor: vendedorAtual.idtecnico,
+        titulo: 'Atendimento Comercial ' + nomeCliente(idcliente),
+        etapa: novaEtapa === 'GANHO' ? 'PROPOSTA' : novaEtapa,
+        valor_estimado: 0
+      });
+      idAlvo = Array.isArray(criado) && criado[0] ? criado[0].idnegocio : null;
+    } else if (novaEtapa !== 'GANHO') {
+      await apiPatch('tbcrm_negocio', `idnegocio=eq.${idAlvo}`, { etapa: novaEtapa });
+    }
+
+    if (novaEtapa === 'GANHO' && idAlvo) {
+      return window.gcAprovarPropostaGoldControl(idAlvo);
+    }
+
+    etapaFunilAtiva = novaEtapa;
+    abaAtiva = 'negocios';
+    carregarDadosCRM();
+  };
+
+  window.gcConcluirTarefa = async (idtarefa, idcliente) => {
     const acao = prompt('Qual foi a ação tomada / resultado deste contato?');
     if (acao === null) return;
 
@@ -414,8 +494,281 @@
       comentario: 'Tarefa finalizada: ' + (acao.trim() || 'Sem observação') + (gpsStr ? ` (GPS: ${gpsStr})` : '')
     });
 
+    await carregarDadosCRM();
+    window.gcAbrirStatusContatoCRM(idcliente, '✓ Tarefa concluída! Escolha o próximo passo:');
+  };
+
+  let fotosVistoriaTemp = [];
+  let horaInicioVistoriaAuto = null;
+
+  window.gcAbrirVistoriaPropostaCRM = (idnegocio, idcliente) => {
+    const area = document.getElementById('gc-crm-modal-area');
+    if (!area) return;
+
+    horaInicioVistoriaAuto = new Date().toISOString();
+    fotosVistoriaTemp = [];
+
+    const neg = dadosCRM.negocios.find((n) => String(n.idnegocio) === String(idnegocio));
+    const cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
+    const nomeCli = cli ? (cli.fantasia || cli.nome) : 'Cliente';
+    const horaFmt = new Date(horaInicioVistoriaAuto).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    const elOverlay = document.createElement('div');
+    elOverlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;overflow-y:auto;';
+    elOverlay.onclick = (e) => { if (e.target === elOverlay) window.gcFecharModalCRM(); };
+
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:14px;padding:16px;width:100%;max-width:440px;max-height:92vh;overflow-y:auto;';
+    box.innerHTML = [
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">',
+        '<strong style="font-size:15px;color:#111827;">Atendimento Técnico / Proposta</strong>',
+        '<span style="font-size:11px;background:#dbeafe;color:#1e40af;padding:3px 8px;border-radius:999px;font-weight:bold;">⏱️ Início: ' + horaFmt + '</span>',
+      '</div>',
+      '<div style="font-size:12px;color:#4b5563;margin-bottom:10px;">Cliente: <strong>' + nomeCli + '</strong></div>',
+      '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">1. Tipo de Documento Gold Control:</div>',
+      '<select id="crm-vp-tipo" style="width:100%;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;font-size:13px;font-weight:bold;">',
+        '<option value="PROPOSTA"' + (neg && neg.tipo_documento === 'PROPOSTA' ? ' selected' : '') + '>📄 Proposta Comercial / Orçamento</option>',
+        '<option value="VISTORIA"' + (neg && neg.tipo_documento === 'VISTORIA' ? ' selected' : '') + '>🔍 Vistoria Técnica de Campo</option>',
+      '</select>',
+      '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">2. Serviços / Escopo (Gold Control):</div>',
+      '<div id="crm-neg-lista-servicos" style="margin-bottom:6px;"></div>',
+      '<button type="button" onclick="window.gcAdicionarLinhaServicoCRM()" style="width:100%;padding:7px;margin-bottom:8px;border:1px dashed #15803d;background:#f0fdf4;color:#15803d;border-radius:8px;font-size:12px;font-weight:bold;">+ Adicionar Serviço Gold Control</button>',
+      '<input id="crm-neg-tit" value="' + (neg ? (neg.titulo || '').replace(/"/g, '&quot;') : '') + '" placeholder="Resumo dos serviços *" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:8px;background:#f9fafb;font-size:12px;">',
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;background:#f3f4f6;padding:8px;border-radius:8px;margin-bottom:10px;text-align:center;">',
+        '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Sub Total</div><input id="crm-neg-subtotal" type="number" step="0.01" value="' + (neg ? Number(neg.valor_estimado || 0).toFixed(2) : '0.00') + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #d1d5db;border-radius:6px;background:#e5e7eb;color:#15803d;font-weight:bold;text-align:right;font-size:12px;"></div>',
+        '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Desconto</div><input id="crm-neg-desconto" type="number" step="0.01" value="0.00" oninput="window.gcRecalcularTotalPropostaCRM()" style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;font-weight:bold;text-align:right;font-size:12px;"></div>',
+        '<div><div style="font-size:10px;font-weight:bold;color:#1e3a8a;">Total</div><input id="crm-neg-val" type="number" step="0.01" value="' + (neg ? Number(neg.valor_estimado || 0).toFixed(2) : '0.00') + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:right;font-size:12px;"></div>',
+      '</div>',
+      '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">3. Fotos da Vistoria (Opcional):</div>',
+      '<div style="display:flex;gap:8px;margin-bottom:6px;">',
+        '<button type="button" onclick="document.getElementById(\'crm-inp-cam\').click()" style="flex:1;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:12px;font-weight:bold;">📷 Câmera</button>',
+        '<button type="button" onclick="document.getElementById(\'crm-inp-gal\').click()" style="flex:1;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:12px;font-weight:bold;">🖼️ Galeria</button>',
+        '<input id="crm-inp-cam" type="file" accept="image/*" capture="environment" onchange="window.gcAnexarFotoVistoriaCRM(this)" style="display:none;">',
+        '<input id="crm-inp-gal" type="file" accept="image/*" multiple onchange="window.gcAnexarFotoVistoriaCRM(this)" style="display:none;">',
+      '</div>',
+      '<div id="crm-vp-fotos-preview" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>',
+      '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">4. Aprovação mediante Assinatura:</div>',
+      '<input id="crm-vp-assinante" placeholder="Nome completo de quem está assinando *" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:6px;font-size:13px;">',
+      '<div style="border:2px dashed #9ca3af;border-radius:8px;background:#fafafa;position:relative;margin-bottom:6px;">',
+        '<canvas id="crm-vp-canvas" width="380" height="130" style="width:100%;height:130px;touch-action:none;display:block;"></canvas>',
+        '<button type="button" onclick="window.gcLimparAssinaturaCRM()" style="position:absolute;top:4px;right:4px;background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:bold;">Limpar</button>',
+      '</div>',
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">',
+        '<button type="button" onclick="window.gcFecharModalCRM()" style="padding:10px 14px;border-radius:8px;border:0;background:#e5e7eb;font-weight:bold;">Cancelar</button>',
+        '<button type="button" onclick="window.gcSalvarVistoriaPropostaCRM(' + (idnegocio || 0) + ', ' + idcliente + ')" style="flex:1;padding:10px 14px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Concluir e Enviar Gold Control</button>',
+      '</div>'
+    ].join('');
+
+    elOverlay.appendChild(box);
+    area.innerHTML = '';
+    area.appendChild(elOverlay);
+    window.gcAdicionarLinhaServicoCRM();
+    window.gcIniciarCanvasAssinaturaCRM();
+  };
+
+  window.gcAnexarFotoVistoriaCRM = (inp) => {
+    const files = Array.from(inp.files || []);
+    const prev = document.getElementById('crm-vp-fotos-preview');
+    files.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          const max = 900;
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          c.width = img.width * scale;
+          c.height = img.height * scale;
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const dataUrl = c.toDataURL('image/jpeg', 0.72);
+          fotosVistoriaTemp.push(dataUrl);
+          if (prev) {
+            const thumb = document.createElement('img');
+            thumb.src = dataUrl;
+            thumb.style.cssText = 'width:58px;height:58px;object-fit:cover;border-radius:6px;border:1px solid #d1d5db;';
+            prev.appendChild(thumb);
+          }
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  let assinaturaDesenhada = false;
+  window.gcIniciarCanvasAssinaturaCRM = () => {
+    assinaturaDesenhada = false;
+    const canvas = document.getElementById('crm-vp-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    let desenhando = false;
+
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const t = e.touches ? e.touches[0] : e;
+      return { x: (t.clientX - r.left) * (canvas.width / r.width), y: (t.clientY - r.top) * (canvas.height / r.height) };
+    };
+    const start = (e) => { desenhando = true; assinaturaDesenhada = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+    const move = (e) => { if (!desenhando) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+    const end = () => { desenhando = false; };
+
+    canvas.addEventListener('mousedown', start);
+    canvas.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+    canvas.addEventListener('touchstart', start, { passive: false });
+    canvas.addEventListener('touchmove', move, { passive: false });
+    canvas.addEventListener('touchend', end);
+  };
+
+  window.gcLimparAssinaturaCRM = () => {
+    assinaturaDesenhada = false;
+    const canvas = document.getElementById('crm-vp-canvas');
+    if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  };
+
+  window.gcSalvarVistoriaPropostaCRM = async (idnegocio, idcliente) => {
+    const tipoDoc = document.getElementById('crm-vp-tipo').value;
+    const titulo = document.getElementById('crm-neg-tit').value.trim() || (tipoDoc === 'VISTORIA' ? 'Vistoria Técnica' : 'Proposta Comercial');
+    const valor = parseFloat(document.getElementById('crm-neg-val').value) || 0;
+    const assinante = document.getElementById('crm-vp-assinante').value.trim();
+
+    if (!assinante) return alert('Informe o nome completo de quem está assinando.');
+    if (!assinaturaDesenhada) return alert('Por favor, colete a assinatura na tela antes de finalizar.');
+
+    const horaFimAuto = new Date().toISOString();
+    const canvas = document.getElementById('crm-vp-canvas');
+    const assinaturaBase64 = canvas ? canvas.toDataURL('image/png') : '';
+
+    const payload = {
+      tipo_documento: tipoDoc,
+      titulo,
+      valor_estimado: valor,
+      etapa: 'PROPOSTA',
+      hora_inicio: horaInicioVistoriaAuto,
+      hora_fim: horaFimAuto,
+      nome_assinante: assinante,
+      assinatura_base64: assinaturaBase64,
+      fotos_vistoria: fotosVistoriaTemp
+    };
+
+    let idAlvo = idnegocio;
+    if (idAlvo) {
+      await apiPatch('tbcrm_negocio', `idnegocio=eq.${idAlvo}`, payload);
+    } else {
+      const criado = await apiPost('tbcrm_negocio', Object.assign({
+        idempresa: vendedorAtual.idempresa || 1,
+        idcliente,
+        idvendedor: vendedorAtual.idtecnico
+      }, payload));
+      idAlvo = Array.isArray(criado) && criado[0] ? criado[0].idnegocio : null;
+    }
+
+    await apiPost('tbcrm_historico', {
+      idcliente,
+      idnegocio: idAlvo,
+      idvendedor: vendedorAtual.idtecnico,
+      tipo: tipoDoc,
+      comentario: `${tipoDoc === 'VISTORIA' ? 'Vistoria Técnica' : 'Proposta'} assinada por ${assinante} (${moeda(valor)})`
+    });
+
+    window.gcFecharModalCRM();
+    etapaFunilAtiva = 'PROPOSTA';
+    abaAtiva = 'negocios';
     carregarDadosCRM();
   };
+
+  window.gcAbrirArquivosNegocioCRM = async (idnegocio) => {
+    const area = document.getElementById('gc-crm-modal-area');
+    if (!area) return;
+    const neg = dadosCRM.negocios.find((n) => String(n.idnegocio) === String(idnegocio));
+    if (!neg) return;
+
+    const elOverlay = document.createElement('div');
+    elOverlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    elOverlay.onclick = (e) => { if (e.target === elOverlay) window.gcFecharModalCRM(); };
+
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:14px;padding:16px;width:100%;max-width:420px;max-height:88vh;overflow-y:auto;';
+
+    const titEl = document.createElement('strong');
+    titEl.style.cssText = 'font-size:16px;display:block;margin-bottom:4px;';
+    titEl.textContent = '📁 Documentos & Arquivos';
+
+    const subEl = document.createElement('div');
+    subEl.style.cssText = 'font-size:12px;color:#6b7280;margin-bottom:12px;';
+    subEl.textContent = neg.titulo || '';
+
+    const listaEl = document.createElement('div');
+    listaEl.style.cssText = 'font-size:13px;color:#4b5563;';
+    listaEl.textContent = 'Buscando arquivos retornados do Gold Control...';
+
+    const btnClose = document.createElement('button');
+    btnClose.type = 'button';
+    btnClose.textContent = 'Fechar';
+    btnClose.style.cssText = 'width:100%;margin-top:12px;padding:10px;border-radius:8px;border:0;background:#e5e7eb;font-weight:bold;';
+    btnClose.onclick = () => window.gcFecharModalCRM();
+
+    box.append(titEl, subEl, listaEl, btnClose);
+    elOverlay.appendChild(box);
+    area.innerHTML = '';
+    area.appendChild(elOverlay);
+
+    let anexos = [];
+    if (neg.idos_gerada) {
+      anexos = await apiGet(`tbosanexo?idos=eq.${neg.idos_gerada}&order=idanexo.desc`);
+    }
+
+    listaEl.innerHTML = '';
+    if (Array.isArray(anexos) && anexos.length) {
+      anexos.forEach((a) => {
+        const url = a.url_arquivo || a.arquivo_url || '';
+        const nomeArq = a.nome_arquivo || a.tipo_anexo || 'Documento Gold Control.pdf';
+        const card = document.createElement('div');
+        card.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:8px;';
+        const info = document.createElement('div');
+        info.innerHTML = '<div style="font-weight:bold;color:#111827;font-size:13px;">📄 ' + nomeArq + '</div><div style="font-size:11px;color:#6b7280;">Retornado do Gold Control</div>';
+        card.appendChild(info);
+        if (url) {
+          const link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.textContent = 'Abrir / Enviar';
+          link.style.cssText = 'background:#15803d;color:#fff;padding:7px 12px;border-radius:8px;text-decoration:none;font-size:12px;font-weight:bold;';
+          card.appendChild(link);
+        }
+        listaEl.appendChild(card);
+      });
+    } else {
+      const vazio = document.createElement('div');
+      vazio.style.cssText = 'padding:12px;background:#f9fafb;border-radius:8px;font-size:12px;color:#6b7280;margin-bottom:8px;';
+      vazio.textContent = 'Nenhum PDF retornado do Gold Control ainda (clique em Ganho ou aguarde a sincronização).';
+      listaEl.appendChild(vazio);
+    }
+
+    if (neg.assinatura_base64) {
+      const boxAss = document.createElement('div');
+      boxAss.style.cssText = 'padding:10px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;margin-top:8px;';
+      const lbl = document.createElement('div');
+      lbl.style.cssText = 'font-size:12px;font-weight:bold;color:#15803d;';
+      lbl.textContent = '✍️ Assinatura Coletada (' + (neg.nome_assinante || 'Cliente') + ')';
+      boxAss.appendChild(lbl);
+      if (neg.hora_inicio) {
+        const hrs = document.createElement('div');
+        hrs.style.cssText = 'font-size:11px;color:#374151;';
+        hrs.textContent = 'Início: ' + dataBR(neg.hora_inicio) + ' • Fim: ' + dataBR(neg.hora_fim);
+        boxAss.appendChild(hrs);
+      }
+      const imgAss = document.createElement('img');
+      imgAss.src = neg.assinatura_base64;
+      imgAss.style.cssText = 'max-height:70px;background:#fff;border:1px solid #d1d5db;border-radius:6px;margin-top:6px;';
+      boxAss.appendChild(imgAss);
+      listaEl.appendChild(boxAss);
+    }
+  };
+
   window.gcAprovarPropostaGoldControl = async (idnegocio) => {
     const neg = dadosCRM.negocios.find((n) => n.idnegocio === idnegocio);
     if (!neg) return;
@@ -424,15 +777,15 @@
       idcliente: neg.idcliente,
       idtecnico: vendedorAtual.idtecnico,
       idvendedor: vendedorAtual.idtecnico,
-      tipo_registro: 'PROPOSTA',
+      tipo_registro: neg.tipo_documento || 'PROPOSTA',
       valor_total: neg.valor_estimado || 0,
-      observacao_os: `[PROPOSTA CRM #${neg.idnegocio}] ${neg.titulo} - ${neg.servicos_interesse || ''}`,
+      observacao_os: `[${neg.tipo_documento === 'VISTORIA' ? 'VISTORIA CRM' : 'PROPOSTA CRM'} #${neg.idnegocio}] ${neg.titulo} - ${neg.servicos_interesse || ''}`,
       datahora_agendado: new Date().toISOString()
     });
     const idosGerada = Array.isArray(novaOs) && novaOs[0] ? novaOs[0].idos : null;
     await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'GANHO', idos_gerada: idosGerada, atualizado_em: new Date().toISOString() });
     await apiPost('tbcrm_historico', { idcliente: neg.idcliente, idnegocio, idvendedor: vendedorAtual.idtecnico, tipo: 'GANHO', comentario: `Proposta aprovada (${moeda(neg.valor_estimado)}) e enviada ao Gold Control.` });
-    alert('Proposta aprovada e enviada para o Gold Control!');
+    alert('Proposta aprovada e enviada ao Gold Control!');
     carregarDadosCRM();
   };
 
@@ -441,6 +794,7 @@
     await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO', motivo_perda: motivo });
     carregarDadosCRM();
   };
+
 
   let ultimoCnpjConsultado = '';
 
