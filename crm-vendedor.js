@@ -598,6 +598,16 @@
         '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Desconto</div><input id="crm-neg-desconto" type="number" step="0.01" value="0.00" oninput="window.gcRecalcularTotalPropostaCRM()" style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;font-weight:bold;text-align:right;font-size:12px;"></div>',
         '<div><div style="font-size:10px;font-weight:bold;color:#1e3a8a;">Total</div><input id="crm-neg-val" type="number" step="0.01" value="' + (neg ? Number(neg.valor_estimado || 0).toFixed(2) : '0.00') + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:right;font-size:12px;"></div>',
       '</div>',
+            '<div id="crm-campos-tecnicos-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;">' +
+        '<div id="crm-campos-tecnicos-titulo" style="font-size:12px;font-weight:bold;color:#1e3a8a;margin-bottom:6px;">📋 Dados Técnicos / Pragas</div>' +
+        '<input id="crm-tec-pragas" placeholder="Pragas encontradas ou verificadas" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
+        '<input id="crm-tec-areaint" placeholder="Descrição Área Interna" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
+        '<input id="crm-tec-areaext" placeholder="Descrição Área Externa" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
+        '<div id="crm-tec-portaiscas-wrap" style="display:none;">' +
+          '<textarea id="crm-tec-portaiscas" rows="2" placeholder="Relação de Portas iscas e armadilhas (quantidades, locais...)" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;font-size:12px;margin-bottom:6px;resize:vertical;"></textarea>' +
+        '</div>' +
+      '</div>',
+      '<textarea id="crm-neg-obs" rows="2" placeholder="Observação" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:10px;resize:vertical;"></textarea>',
       '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">3. Fotos da Vistoria (Opcional):</div>',
       '<div style="display:flex;gap:8px;margin-bottom:6px;">',
         '<button type="button" onclick="document.getElementById(\'crm-inp-cam\').click()" style="flex:1;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:12px;font-weight:bold;">📷 Câmera</button>',
@@ -693,6 +703,19 @@
     const titulo = document.getElementById('crm-neg-tit').value.trim() || (tipoDoc === 'VISTORIA' ? 'Vistoria Técnica' : 'Proposta Comercial');
     const valor = parseFloat(document.getElementById('crm-neg-val').value) || 0;
     const assinante = document.getElementById('crm-vp-assinante').value.trim();
+    const obsEl = document.getElementById('crm-neg-obs');
+    const pragasEl = document.getElementById('crm-tec-pragas');
+    const areaIntEl = document.getElementById('crm-tec-areaint');
+    const areaExtEl = document.getElementById('crm-tec-areaext');
+    const portaIscasEl = document.getElementById('crm-tec-portaiscas');
+
+    const packTecnico = JSON.stringify({
+      obs: obsEl ? obsEl.value.trim() : '',
+      pragas: pragasEl ? pragasEl.value.trim() : '',
+      area_int: areaIntEl ? areaIntEl.value.trim() : '',
+      area_ext: areaExtEl ? areaExtEl.value.trim() : '',
+      porta_iscas: portaIscasEl ? portaIscasEl.value.trim() : ''
+    });
 
     if (!assinante) return alert('Informe o nome completo de quem está assinando.');
     if (!assinaturaDesenhada) return alert('Por favor, colete a assinatura na tela antes de finalizar.');
@@ -705,6 +728,7 @@
       tipo_documento: tipoDoc,
       titulo,
       valor_estimado: valor,
+      servicos_interesse: packTecnico,
       etapa: 'PROPOSTA',
       hora_inicio: horaInicioVistoriaAuto,
       hora_fim: horaFimAuto,
@@ -712,7 +736,6 @@
       assinatura_base64: assinaturaBase64,
       fotos_vistoria: fotosVistoriaTemp
     };
-
     let idAlvo = idnegocio;
     if (idAlvo) {
       await apiPatch('tbcrm_negocio', `idnegocio=eq.${idAlvo}`, payload);
@@ -1244,7 +1267,16 @@
               '<option value="PROPOSTA" selected>Etapa: Proposta</option>' +
               '<option value="GANHO">Etapa: Ganho</option>' +
               '<option value="PERDIDO">Etapa: Perdido</option>' +
-            '</select>' +
+        '</select>' +
+          '<div id="crm-campos-tecnicos-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:8px;">' +
+          '<div id="crm-campos-tecnicos-titulo" style="font-size:12px;font-weight:bold;color:#1e3a8a;margin-bottom:6px;">📋 Dados Técnicos / Pragas</div>' +
+          '<input id="crm-tec-pragas" placeholder="Pragas encontradas ou verificadas" style="' + inpStyle + 'margin-bottom:6px;">' +
+          '<input id="crm-tec-areaint" placeholder="Descrição Área Interna" style="' + inpStyle + 'margin-bottom:6px;">' +
+          '<input id="crm-tec-areaext" placeholder="Descrição Área Externa" style="' + inpStyle + 'margin-bottom:6px;">' +
+          '<div id="crm-tec-portaiscas-wrap" style="display:none;">' +
+            '<textarea id="crm-tec-portaiscas" rows="2" placeholder="Relação de Portas iscas e armadilhas (quantidades, locais...)" style="' + inpStyle + 'border-color:#f59e0b;background:#fffbeb;resize:vertical;margin-bottom:0;"></textarea>' +
+          '</div>' +
+        '</div>' +
                 '<textarea id="crm-neg-obs" rows="3" placeholder="Observação" style="' + inpStyle + 'resize:vertical;margin-bottom:10px;"></textarea>' +
             '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
               btnCancel +
@@ -1376,7 +1408,20 @@
     const valor_estimado = parseFloat(document.getElementById('crm-neg-val').value) || 0;
     const etapa = document.getElementById('crm-neg-etapa').value;
     const obsEl = document.getElementById('crm-neg-obs');
+    const pragasEl = document.getElementById('crm-tec-pragas');
+    const areaIntEl = document.getElementById('crm-tec-areaint');
+    const areaExtEl = document.getElementById('crm-tec-areaext');
+    const portaIscasEl = document.getElementById('crm-tec-portaiscas');
+
     const observacao = obsEl ? obsEl.value.trim() : '';
+    const packTecnico = JSON.stringify({
+      obs: observacao,
+      pragas: pragasEl ? pragasEl.value.trim() : '',
+      area_int: areaIntEl ? areaIntEl.value.trim() : '',
+      area_ext: areaExtEl ? areaExtEl.value.trim() : '',
+      porta_iscas: portaIscasEl ? portaIscasEl.value.trim() : ''
+    });
+
     if (!titulo) return alert('Informe o título da proposta.');
 
     const criado = await apiPost('tbcrm_negocio', {
@@ -1385,11 +1430,10 @@
       idvendedor: vendedorAtual.idtecnico,
       titulo,
       valor_estimado,
-      servicos_interesse: observacao || null,
+      servicos_interesse: packTecnico,
       etapa: etapa === 'GANHO' ? 'PROPOSTA' : etapa
     });
-
-    await apiPost('tbcrm_historico', {
+     await apiPost('tbcrm_historico', {
       idcliente,
       idvendedor: vendedorAtual.idtecnico,
       tipo: 'PROPOSTA',
@@ -1429,21 +1473,32 @@
     window.gcFecharModalCRM();
     carregarDadosCRM();
   };
-    window.gcSairDoSistemaCRM = () => {
-    if (!confirm('Deseja sair do usuário atual? Seus dados offline continuam salvos no aparelho.')) return;
-    const chavesSessao = ['gc_tecnico', 'gc_usuario', 'usuario_logado', 'tecnico_logado', 'gc_vendedor', 'gc_sessao', 'gc_modo_sistema'];
-    chavesSessao.forEach((k) => {
-      try { localStorage.removeItem(k); } catch (e) {}
-      try { sessionStorage.removeItem(k); } catch (e) {}
-    });
-    const root = document.getElementById('gc-crm-root');
-    if (root) root.style.display = 'none';
-    const btnSairTecnico = document.querySelector('[onclick*="sair" i], [onclick*="logout" i]');
-    if (btnSairTecnico) {
-      btnSairTecnico.click();
+  const gcAtualizarCamposTecnicosUI = () => {
+    const titInput = document.getElementById('crm-neg-tit');
+    const box = document.getElementById('crm-campos-tecnicos-box');
+    const tit = document.getElementById('crm-campos-tecnicos-titulo');
+    const wrapIscas = document.getElementById('crm-tec-portaiscas-wrap');
+    if (!titInput || !box) return;
+    const txt = String(titInput.value || '').trim();
+    if (txt.length > 2) {
+      box.style.display = 'block';
+      if (tit) tit.textContent = '📋 ' + txt.split('(')[0].trim();
+      const isRoedorOuMosca = /rato|roedor|desratiza|mosca|mosquito|armadilha|isca/i.test(txt);
+      if (wrapIscas) wrapIscas.style.display = isRoedorOuMosca ? 'block' : 'none';
     } else {
-      window.location.reload();
+      box.style.display = 'none';
     }
   };
 
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'crm-neg-tit') gcAtualizarCamposTecnicosUI();
+  });
+  setInterval(gcAtualizarCamposTecnicosUI, 400);
+
+  window.gcSairDoSistemaCRM = () => {
+    if (!confirm('Deseja sair do usuário atual? Para entrar novamente será necessário informar seu E-mail/Usuário e Senha.')) return;
+    try { localStorage.clear(); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+    window.location.href = window.location.origin + window.location.pathname + '?login=1';
+  };  
 })();
