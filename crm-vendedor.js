@@ -791,7 +791,7 @@
     if (Array.isArray(anexos) && anexos.length) {
       anexos.forEach((a) => {
         const url = a.url_arquivo || a.arquivo_url || '';
-        const nomeArq = (a.nome_arquivo || a.tipo_anexo || 'Documento_GoldControl.pdf').replace(/^https:\/\/sgae\.sync/i, '');
+        const nomeArq = (a.nome_arquivo || a.tipo_anexo || 'Documento_GoldControl.pdf').replace(/^https:\/\/Gold Control\.sync/i, '');
         const card = document.createElement('div');
         card.style.cssText = 'padding:10px;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:8px;background:#fff;';
 
@@ -1181,8 +1181,8 @@
       ultimoCnpjConsultado = '';
       area.innerHTML =
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
-        '<div style="' + boxStyle + 'max-height:92vh;overflow-y:auto;">' +
-        '<strong style="font-size:16px;display:block;margin-bottom:10px;">Novo Cliente / Lead (SGAE)</strong>' +
+               '<div style="' + boxStyle + 'max-height:82vh;overflow-y:auto;">' +
+        '<strong style="font-size:16px;display:block;margin-bottom:10px;">Novo Cliente / Lead (Gold Control)</strong>' +
         '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
           '<input id="crm-cli-doc" oninput="window.gcAutoBuscarCNPJ(this.value)" placeholder="CPF / CNPJ (busca automática)" style="flex:1;box-sizing:border-box;padding:9px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;">' +
           '<button type="button" onclick="window.gcConsultarCNPJManual()" style="padding:0 12px;border-radius:8px;border:0;background:#1e3a8a;color:#fff;font-weight:bold;font-size:12px;">Buscar</button>' +
@@ -1211,7 +1211,7 @@
         '<textarea id="crm-cli-obs" rows="2" placeholder="Observação" style="' + inpStyle + 'resize:vertical;margin-bottom:10px;"></textarea>' +
         '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
           btnCancel +
-          '<button type="button" onclick="window.gcSalvarClienteCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar + GPS → SGAE</button>' +
+          '<button type="button" onclick="window.gcSalvarClienteCRM()" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar + GPS → Gold Control</button>' +
         '</div>' +
         '</div>' +
         '</div>';
@@ -1346,7 +1346,7 @@
     if (novo) {
       window.gcFecharModalCRM();
       abaAtiva = 'contatos';
-      alert('Cliente salvo e enviado para sincronização com o SGAE!');
+      alert('Cliente salvo e enviado para sincronização com o Gold Control!');
       carregarDadosCRM();
     } else {
       alert('Erro ao salvar cliente no Supabase.');
