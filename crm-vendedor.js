@@ -393,7 +393,8 @@
               <div style="display:flex;gap:8px;margin-top:8px;">
                 <button onclick="window.gcAbrirModalCRM('negocio', ${c.idcliente})" style="background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;">+ Proposta</button>
                 <button onclick="window.gcAbrirModalCRM('tarefa', ${c.idcliente})" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;">+ Visita</button>
-                ${c.rota_mapa ? `<a href="geo:${c.rota_mapa}?q=${c.rota_mapa}" style="background:#fef3c7;color:#92400e;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;text-decoration:none;">Mapa</a>` : ''}
+                ${c.rota_mapa ? `<button onclick="window.gcTracarRotaVisitaCRM(${c.idcliente})" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;cursor:pointer;">🧭 Rota</button>` : ''}
+
               </div>
             </div>
           `).join('') || '<div style="text-align:center;color:#9ca3af;padding:24px;">Nenhum contato encontrado.</div>'}
@@ -507,27 +508,27 @@
     abaTarefasAtiva = aba;
     renderizarCRM();
   };
-
   window.gcAbrirFunilEtapa = (etapa) => {
     abaAtiva = 'negocios';
     etapaFunilAtiva = etapa;
     renderizarCRM();
   };
-
-  window.gcTracarRotaVisitaCRM = (idcliente) => {
+   window.gcTracarRotaVisitaCRM = (idcliente) => {
     const cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
     if (!cli) return alert('Cliente não encontrado.');
     const coord = cli.rota_mapa && String(cli.rota_mapa).trim();
     const mapsBase = 'https://google.com' + '/maps/dir/?api=1&destination=';
+    let urlFinal = '';
     if (coord && /-?\d+\.\d+/.test(coord)) {
-      window.open(mapsBase + encodeURIComponent(coord), '_blank');
+      urlFinal = mapsBase + encodeURIComponent(coord);
     } else {
       const destino = [cli.endereco, cli.bairro, cli.cidade, 'MG'].filter(Boolean).join(', ');
       if (!destino) return alert('Cliente sem coordenadas GPS nem endereço cadastrado.');
-      window.open(mapsBase + encodeURIComponent(destino), '_blank');
+      urlFinal = mapsBase + encodeURIComponent(destino);
     }
+    const win = window.open(urlFinal, '_blank');
+    if (!win) window.location.href = urlFinal;
   };
-
   window.gcAbrirDecisaoTarefaCRM = (idtarefa, idcliente) => {
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
@@ -548,16 +549,39 @@
 
   window.gcFinalizarTarefaMoverCRM = async (idtarefa, idcliente, acao) => {
     document.getElementById('gc-crm-modal-area').innerHTML = '';
-    await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, { concluida: true, data_conclusao: new Date().toISOString() });
-    await apiPost('tbcrm_historico', { idcliente, idvendedor: vendedorAtual.idtecnico, tipo: 'VISITA', comentario: `Tarefa concluída (${acao}).` });
+    await apiPost('tbcrm_historico', {
+      idcliente,
+      idvendedor: vendedorAtual.idtecnico,
+      tipo: 'VISITA',
+      comentario: `Tarefa encaminhada no percurso (${acao}).`
+    });
+
+    if (acao === 'PROPOSTA' || acao === 'CONTATO') {
+      await origFetch(`${SUPABASE_URL}/rest/v1/tbcrm_tarefa?idtarefa=eq.${idtarefa}`, {
+        method: 'DELETE',
+        headers: sbHeaders
+      });
+    } else {
+      await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, {
+        concluida: true,
+        data_conclusao: new Date().toISOString()
+      });
+    }
     await carregarDadosCRM();
     if (acao === 'PROPOSTA') {
       window.gcAbrirModalCRM('negocio', idcliente);
     } else if (acao === 'CONTATO') {
-      await apiPost('tbcrm_negocio', { idempresa: vendedorAtual.idempresa || 1, idcliente, idvendedor: vendedorAtual.idtecnico, titulo: `Contato comercial - ${nomeCliente(idcliente)}`, valor_estimado: 0, etapa: 'CONTATO' });
+      await apiPost('tbcrm_negocio', {
+        idempresa: vendedorAtual.idempresa || 1,
+        idcliente,
+        idvendedor: vendedorAtual.idtecnico,
+        titulo: `Contato comercial - ${nomeCliente(idcliente)}`,
+        valor_estimado: 0,
+        etapa: 'CONTATO'
+      });
       window.gcAbrirFunilEtapa('CONTATO');
     }
-    };
+  };
       window.gcAbrirReagendarTarefaCRM = (idtarefa, dataAtualIso) => {
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
@@ -642,13 +666,14 @@
         if (!m) return;
         const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
         bounds.push([lat, lng]);
+             const mapsUrl = 'https://google.com' + '/maps/dir/?api=1&destination=' + encodeURIComponent(lat + ',' + lng);
         const popupHtml = `
-          <div style="font-family:system-ui,sans-serif;min-width:170px;">
+          <div style="font-family:system-ui,sans-serif;min-width:180px;">
             <strong style="font-size:13px;color:#111827;">${c.fantasia || c.nome}</strong><br/>
             <span style="font-size:11px;color:#6b7280;">${c.cidade || ''}</span>
             <div style="display:flex;gap:6px;margin-top:8px;">
-              <button onclick="window.gcTraçarRotaVisitaCRM(${c.idcliente})" style="flex:1;background:#1e3a8a;color:#fff;border:0;border-radius:6px;padding:5px;font-size:11px;font-weight:bold;">🧭 Rota</button>
-              <button onclick="window.gcAbrirModalCRM('negocio', ${c.idcliente})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:5px;font-size:11px;font-weight:bold;">+ Proposta</button>
+              <a href="${mapsUrl}" target="_blank" rel="noopener" style="flex:1;background:#1e3a8a;color:#fff;border:0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;text-align:center;text-decoration:none;display:inline-block;">🧭 Rota</a>
+              <button type="button" onclick="window.gcAbrirModalCRM('negocio', ${c.idcliente})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;cursor:pointer;">+ Proposta</button>
             </div>
           </div>`;
         L.marker([lat, lng]).addTo(map).bindPopup(popupHtml);
@@ -786,7 +811,7 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
       '<input id="crm-vp-assinante" placeholder="Nome completo de quem está assinando *" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:6px;font-size:13px;">',
       '<button type="button" onclick="window.gcAbrirTelaCheiaAssinaturaCRM()" style="width:100%;padding:11px;border-radius:8px;border:1px dashed #1e3a8a;background:#eff6ff;color:#1e3a8a;font-weight:bold;font-size:13px;margin-bottom:6px;">✍️ Assinar na Tela (Tela Cheia Deitada)</button>',
       '<div id="crm-vp-assinatura-preview-box" style="display:none;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:6px;text-align:center;margin-bottom:6px;">' +
-      '<img id="crm-vp-assinatura-img" style="width:100%;height:auto;max-height:140px;object-fit:contain;display:block;margin:0 auto;">' +
+      '<img id="crm-vp-assinatura-img" style="width:100% !important;height:auto !important;max-height:180px !important;object-fit:contain;display:block;margin:0 auto;">' +
       '<button type="button" onclick="window.gcLimparAssinaturaCRM()" style="margin-top:4px;background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:3px 10px;font-size:11px;font-weight:bold;">Refazer Assinatura</button>' +
       '</div>',
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">',
@@ -1573,7 +1598,6 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
           '<strong style="font-size:16px;display:block;margin-bottom:10px;">' + (negEd ? 'Evoluir Contato → Proposta' : 'Nova Proposta / Orçamento') + '</strong>' +
           '<input id="crm-neg-id-edit" type="hidden" value="' + (negEd ? negEd.idnegocio : '') + '">' +
           datalistClientes +
-          '<input id="crm-neg-cli" list="gc-lista-clientes" value="' + valorPre.replace(/"/g, '&quot;') + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
           '<select id="crm-neg-tipo-doc" style="' + inpStyle + 'font-weight:bold;color:#1e3a8a;background:#eff6ff;border-color:#bfdbfe;">' +
             '<option value="ORCAMENTO"' + (tipoDocAtual !== 'VISTORIA' ? ' selected' : '') + '>📄 Tipo: Orçamento / Proposta</option>' +
             '<option value="VISTORIA"' + (tipoDocAtual === 'VISTORIA' ? ' selected' : '') + '>📋 Tipo: Vistoria Técnica</option>' +
@@ -1620,6 +1644,12 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
         '</div>' +
       '</div>';
       window.gcAdicionarLinhaServicoCRM();
+            if (negEd) {
+        if (negEd.titulo) document.getElementById('crm-neg-tit').value = negEd.titulo;
+        if (document.getElementById('crm-neg-desconto')) document.getElementById('crm-neg-desconto').value = descAtual.toFixed(2);
+        if (document.getElementById('crm-neg-subtotal')) document.getElementById('crm-neg-subtotal').value = subAtual.toFixed(2);
+        if (document.getElementById('crm-neg-val')) document.getElementById('crm-neg-val').value = valAtual.toFixed(2);
+      }
     } else if (tipo === 'tarefa') {
       area.innerHTML =
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
@@ -1646,8 +1676,6 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
           '<div style="' + boxStyle + '">' +
             '<strong style="font-size:16px;display:block;margin-bottom:12px;">Inserir Nota no Histórico</strong>' +
                     datalistClientes +
-         '<input id="crm-not-cli" list="gc-lista-clientes" value="' + valorPre.replace(/"/g, '&quot;') + '" placeholder="Digite nome ou CNPJ do cliente..." autocomplete="off" style="' + inpStyle + '">' +
-
             '<textarea id="crm-not-txt" rows="3" placeholder="Escreva a observação..." style="' + inpStyle + 'margin-bottom:12px;"></textarea>' +
             '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
               btnCancel +
@@ -1803,6 +1831,19 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     carregarDadosCRM();
   };
 
+  window.gcExportarVisitaCalendarioCelular = (titulo, dataIso, local, descricao) => {
+    const inicio = new Date(dataIso);
+    const fim = new Date(inicio.getTime() + 45 * 60000);
+    const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    const baseCal = 'https://google.com' + '/calendar/render?action=TEMPLATE';
+    const urlCal = baseCal +
+      '&text=' + encodeURIComponent(titulo) +
+      '&dates=' + fmt(inicio) + '/' + fmt(fim) +
+      '&details=' + encodeURIComponent(descricao || 'Visita agendada pelo Gold Control CRM') +
+      '&location=' + encodeURIComponent(local || '');
+    const win = window.open(urlCal, '_blank');
+    if (!win) window.location.href = urlCal;
+  };
   window.gcSalvarTarefaCRM = async () => {
     const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-tar-cli').value);
     if (!idcliente) return alert('Selecione um cliente válido da lista.');
@@ -1814,6 +1855,12 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     window.gcFecharModalCRM();
     abaAtiva = 'tarefas';
     carregarDadosCRM();
+
+    if (confirm('Visita agendada no CRM! Deseja adicionar alarme no Calendário/Agenda do celular para tocar mesmo com o app fechado?')) {
+      const cliObj = dadosCRM.clientes.find((c) => Number(c.idcliente) === Number(idcliente));
+      const localStr = cliObj ? [cliObj.endereco, cliObj.cidade].filter(Boolean).join(', ') : '';
+      window.gcExportarVisitaCalendarioCelular(`Visita Gold Control: ${nomeCliente(idcliente)}`, data_agendamento, localStr, descricao);
+    }
   };
   window.gcSalvarNotaCRM = async () => {
     const idcliente = window.gcObterIdClientePorTexto(document.getElementById('crm-not-cli').value);
@@ -1976,4 +2023,39 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     try { sessionStorage.clear(); } catch (e) {}
     window.location.href = window.location.origin + window.location.pathname + '?login=1';
   };
-})();
+        // === DESPERTADOR DE VISITAS COM RECUPERAÇÃO DE SEGUNDO PLANO ===
+  (function iniciarDespertadorVisitasCRM() {
+    const checarAlarmesVisitas = () => {
+      if (!vendedorAtual || !dadosCRM || !Array.isArray(dadosCRM.tarefas)) return;
+      const agora = Date.now();
+      const tocados = JSON.parse(localStorage.getItem('gc_alarmes_visitas_tocados') || '{}');
+
+      dadosCRM.tarefas.forEach((t) => {
+        if (t.concluida || !t.data_agendamento) return;
+        const tsAgendado = new Date(t.data_agendamento).getTime();
+        if (isNaN(tsAgendado)) return;
+
+        const diff = agora - tsAgendado;
+        const chave = `${t.idtarefa}_${tsAgendado}`;
+        if (diff >= 0 && diff <= 15 * 60 * 1000 && !tocados[chave]) {
+          tocados[chave] = true;
+          localStorage.setItem('gc_alarmes_visitas_tocados', JSON.stringify(tocados));
+
+          const clienteNome = nomeCliente(t.idcliente);
+          const tituloAlerta = `⏰ Visita Agendada: ${clienteNome}`;
+          const corpoAlerta = `${t.tipo || 'VISITA'} • ${t.descricao || 'Horário programado atingido.'}`;
+
+          if (typeof window.gcTocarSomAlarmeCRM === 'function') {
+            try { window.gcTocarSomAlarmeCRM(); } catch (e) {}
+          }
+          alert(`${tituloAlerta}\n${corpoAlerta}`);
+        }
+      });
+    };
+    setInterval(checarAlarmesVisitas, 15000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checarAlarmesVisitas();
+    });
+    window.addEventListener('focus', checarAlarmesVisitas);
+  })();     
+
