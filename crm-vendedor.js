@@ -299,7 +299,7 @@ function renderizarCRM() {
               <button onclick="window.gcAbrirStatusContatoCRM(${t.idcliente}, '', ${t.idtarefa})" style="flex:1;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;">📊 Definir Etapa / Proposta</button>
             </div>
           </div>
-        `).join('') || '<div style="text-align:center;color:#9ca3af;padding:30px;">Nenhuma tarefa nesta aba.</div>'}
+        `).join('') || '<div style="text-align:center;color:#9ca3af;padding:30px;">Nenhuma tarefa nesta aba.</div>'}`;
     } else if (abaAtiva === 'contatos') {
       const filtrados = dadosCRM.clientes.filter((c) => !buscaContato || ((c.nome || '') + ' ' + (c.fantasia || '') + ' ' + (c.cpfcnpj || '')).toLowerCase().includes(buscaContato.toLowerCase()));
       conteudo = `
