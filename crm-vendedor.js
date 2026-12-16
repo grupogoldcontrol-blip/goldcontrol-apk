@@ -2058,4 +2058,4 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     });
     window.addEventListener('focus', checarAlarmesVisitas);
   })();     
-
+})();
