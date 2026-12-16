@@ -354,11 +354,11 @@
           </div>
         </div>`;
     } else if (abaAtiva === 'tarefas') {
-      const lista = abaTarefasAtiva === 'TODAS' ? dadosCRM.tarefas : (abaTarefasAtiva === 'PENDENTES' ? pendentes : finalizadas);
+      const lista = abaTarefasAtiva === 'FINALIZADAS' ? finalizadas : pendentes;
       conteudo = `
         <div style="padding:14px;">
           <div style="display:flex;gap:6px;margin-bottom:12px;">
-            <button onclick="window.gcMudarAbaTarefas('TODAS')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'TODAS' ? '#1e40af' : '#e5e7eb'};color:${abaTarefasAtiva === 'TODAS' ? '#fff' : '#374151'};">Cadastradas (${dadosCRM.tarefas.length})</button>
+            <button onclick="window.gcMudarAbaTarefas('TODAS')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'TODAS' ? '#1e40af' : '#e5e7eb'};color:${abaTarefasAtiva === 'TODAS' ? '#fff' : '#374151'};">Cadastradas (${pendentes.length})</button>
             <button onclick="window.gcMudarAbaTarefas('PENDENTES')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'PENDENTES' ? '#dc2626' : '#e5e7eb'};color:${abaTarefasAtiva === 'PENDENTES' ? '#fff' : '#374151'};">Pendentes (${pendentes.length})</button>
             <button onclick="window.gcMudarAbaTarefas('FINALIZADAS')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'FINALIZADAS' ? '#15803d' : '#e5e7eb'};color:${abaTarefasAtiva === 'FINALIZADAS' ? '#fff' : '#374151'};">Finalizadas (${finalizadas.length})</button>
           </div>
@@ -370,8 +370,9 @@
               </div>
               <div style="font-weight:bold;font-size:14px;margin-top:4px;color:#111827;">${nomeCliente(t.idcliente)}</div>
               ${t.descricao ? `<div style="font-size:12px;color:#4b5563;margin-top:4px;">${t.descricao}</div>` : ''}
-              <div style="display:flex;gap:8px;margin-top:10px;">
-                <button onclick="window.gcTracarRotaVisitaCRM(${t.idcliente})" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:bold;cursor:pointer;">🧭 Rota</button>
+              <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+                <button onclick="window.gcTracarRotaVisitaCRM(${t.idcliente})" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:bold;cursor:pointer;">🧭 Rota</button>
+                ${!t.concluida ? `<button onclick="window.gcAbrirReagendarTarefaCRM(${t.idtarefa}, '${t.data_agendamento || ''}')" style="background:#f3f4f6;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:bold;cursor:pointer;">📅 Reagendar</button>` : ''}
                 <button onclick="window.gcAbrirDecisaoTarefaCRM(${t.idtarefa}, ${t.idcliente})" style="flex:1;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:bold;cursor:pointer;">📊 Definir Etapa / Proposta</button>
               </div>
             </div>
@@ -556,8 +557,48 @@
       await apiPost('tbcrm_negocio', { idempresa: vendedorAtual.idempresa || 1, idcliente, idvendedor: vendedorAtual.idtecnico, titulo: `Contato comercial - ${nomeCliente(idcliente)}`, valor_estimado: 0, etapa: 'CONTATO' });
       window.gcAbrirFunilEtapa('CONTATO');
     }
+      window.gcAbrirReagendarTarefaCRM = (idtarefa, dataAtualIso) => {
+    const area = document.getElementById('gc-crm-modal-area');
+    if (!area) return;
+    let valorInput = new Date().toISOString().slice(0, 16);
+    if (dataAtualIso) {
+      const d = new Date(dataAtualIso);
+      if (!isNaN(d.getTime())) {
+        const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+        valorInput = local.toISOString().slice(0, 16);
+      }
+    }
+    area.innerHTML = `
+      <div onclick="if(event.target===this)this.innerHTML=''" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:380px;">
+          <strong style="font-size:16px;color:#111827;display:block;margin-bottom:6px;">📅 Reagendar Tarefa / Visita</strong>
+          <div style="font-size:12px;color:#6b7280;margin-bottom:12px;">Escolha a nova data e horário no calendário:</div>
+          <input id="crm-reagendar-data" type="datetime-local" value="${valorInput}" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:14px;">
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button onclick="document.getElementById('gc-crm-modal-area').innerHTML=''" style="padding:10px 14px;border-radius:8px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:bold;">Cancelar</button>
+            <button onclick="window.gcSalvarReagendamentoCRM(${idtarefa})" style="padding:10px 16px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Salvar Nova Data</button>
+          </div>
+        </div>
+      </div>`;
   };
 
+  window.gcSalvarReagendamentoCRM = async (idtarefa) => {
+    const campo = document.getElementById('crm-reagendar-data');
+    if (!campo || !campo.value) return alert('Selecione a nova data no calendário.');
+    const novaDataIso = new Date(campo.value).toISOString();
+    const t = dadosCRM.tarefas.find((x) => x.idtarefa === idtarefa);
+    await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, { data_agendamento: novaDataIso });
+    if (t) {
+      await apiPost('tbcrm_historico', {
+        idcliente: t.idcliente,
+        idvendedor: vendedorAtual.idtecnico,
+        tipo: 'REAGENDAMENTO',
+        comentario: `Tarefa reagendada para ${dataBR(novaDataIso)}.`
+      });
+    }
+    document.getElementById('gc-crm-modal-area').innerHTML = '';
+    carregarDadosCRM();
+  };
   window.gcAbrirMapaClientesCRM = () => {
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
