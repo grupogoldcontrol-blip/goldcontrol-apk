@@ -217,9 +217,18 @@
     };
     renderizarCRM();
   }
-
-  window.carregarDadosCRM = carregarDadosCRM;
-
+  window.carregarDadosCRM = async function () {
+    const btnSync = document.getElementById('gc-btn-sync-crm');
+    if (btnSync) { btnSync.style.transition = 'transform .6s ease'; btnSync.style.transform = 'rotate(360deg)'; }
+    if (typeof window.syncQueue === 'function') { try { await window.syncQueue(); } catch (e) {} }
+    await carregarDadosCRM();
+    if (btnSync) setTimeout(() => { btnSync.style.transition = 'none'; btnSync.style.transform = 'rotate(0deg)'; }, 650);
+    const toast = document.createElement('div');
+    toast.textContent = '✓ Sincronizado com sucesso!';
+    toast.style.cssText = 'position:fixed;top:68px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:bold;z-index:99999;box-shadow:0 4px 12px rgba(0,0,0,.25);';
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2200);
+  };
   function iniciarModuloVendedor() {
     if (!vendedorAtual || document.getElementById('gc-crm-root')) return;
     const root = document.createElement('div');
@@ -449,9 +458,8 @@
           <div style="font-weight:bold;font-size:16px;letter-spacing:.3px;">Gold Control CRM</div>
           <div style="font-size:11px;opacity:.92;">Vendedor: ${vendedorAtual.nome}</div>
         </div>
-        <button onclick="carregarDadosCRM()" title="Sincronizar" style="background:none;border:0;color:#fff;font-size:20px;cursor:pointer;text-align:right;padding:4px;">↻</button>
+        <button id="gc-btn-sync-crm" onclick="window.carregarDadosCRM()" title="Sincronizar" style="background:none;border:0;color:#fff;font-size:21px;font-weight:bold;cursor:pointer;text-align:right;padding:4px;">↻</button>
       </div>
-
       <div id="gc-crm-drawer" onclick="if(event.target===this)window.gcAbrirMenuLateralCRM(false)" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99998;">
         <div style="width:270px;max-width:80vw;height:100%;background:#fff;padding:20px 14px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:4px 0 20px rgba(0,0,0,.2);">
           <div>
