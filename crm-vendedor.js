@@ -760,6 +760,16 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     const nomeCli = cli ? (cli.fantasia || cli.nome) : 'Cliente';
     const horaFmt = new Date(horaInicioVistoriaAuto).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
+    let pack = {};
+    if (neg && neg.servicos_interesse) {
+      try { pack = JSON.parse(neg.servicos_interesse); } catch (e) { pack = { obs: neg.servicos_interesse }; }
+    }
+    const valTotal = neg ? Number(neg.valor_estimado || 0) : 0;
+    const valDesc = Number(pack.desconto || 0);
+    const valSub = valTotal + valDesc;
+    const temDadosTec = Boolean(pack.pragas || pack.area_int || pack.area_ext || pack.porta_iscas || pack.detalhes);
+    const assAnterior = (neg && neg.assinatura_base64) || '';
+
     const elOverlay = document.createElement('div');
     elOverlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;overflow-y:auto;';
     elOverlay.onclick = (e) => { if (e.target === elOverlay) window.gcFecharModalCRM(); };
@@ -773,32 +783,32 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
       '</div>',
       '<div style="font-size:12px;color:#4b5563;margin-bottom:10px;">Cliente: <strong>' + nomeCli + '</strong></div>',
       '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">1. Tipo de Documento Gold Control:</div>',
-      '<select id="crm-vp-tipo" style="width:100%;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;font-size:13px;font-weight:bold;">',
-        '<option value="PROPOSTA"' + (neg && neg.tipo_documento === 'PROPOSTA' ? ' selected' : '') + '>📄 Proposta Comercial / Orçamento</option>',
-        '<option value="VISTORIA"' + (neg && neg.tipo_documento === 'VISTORIA' ? ' selected' : '') + '>🔍 Vistoria Técnica de Campo</option>',
+      '<select id="crm-vp-tipo" style="width:100%;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;font-size:14px;font-weight:bold;">',
+        '<option value="PROPOSTA"' + (neg && neg.tipo_documento !== 'VISTORIA' ? ' selected' : '') + '>📄 Proposta Comercial / Orçamento</option>',
+        '<option value="VISTORIA"' + (neg && neg.tipo_documento === 'VISTORIA' ? ' selected' : '') + '>📋 Vistoria Técnica de Campo</option>',
       '</select>',
       '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">2. Serviços / Escopo (Gold Control):</div>',
       '<div id="crm-neg-lista-servicos" style="margin-bottom:6px;"></div>',
       '<button type="button" onclick="window.gcAdicionarLinhaServicoCRM()" style="width:100%;padding:7px;margin-bottom:8px;border:1px dashed #15803d;background:#f0fdf4;color:#15803d;border-radius:8px;font-size:12px;font-weight:bold;">+ Adicionar Serviço Gold Control</button>',
-      '<input id="crm-neg-tit" value="' + (neg ? (neg.titulo || '').replace(/"/g, '&quot;') : '') + '" placeholder="Resumo dos serviços *" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:8px;background:#f9fafb;font-size:12px;">',
+      '<input id="crm-neg-tit" value="' + ((neg && neg.titulo) || '').replace(/"/g, '&quot;') + '" placeholder="Resumo dos serviços *" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:8px;background:#f9fafb;font-size:12px;">',
       '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;background:#f3f4f6;padding:8px;border-radius:8px;margin-bottom:10px;text-align:center;">',
-        '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Sub Total</div><input id="crm-neg-subtotal" type="number" step="0.01" value="' + (neg ? Number(neg.valor_estimado || 0).toFixed(2) : '0.00') + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #d1d5db;border-radius:6px;background:#e5e7eb;color:#15803d;font-weight:bold;text-align:right;font-size:12px;"></div>',
-        '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Desconto</div><input id="crm-neg-desconto" type="number" step="0.01" value="0.00" oninput="window.gcRecalcularTotalPropostaCRM()" style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;font-weight:bold;text-align:right;font-size:12px;"></div>',
-        '<div><div style="font-size:10px;font-weight:bold;color:#1e3a8a;">Total</div><input id="crm-neg-val" type="number" step="0.01" value="' + (neg ? Number(neg.valor_estimado || 0).toFixed(2) : '0.00') + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:right;font-size:12px;"></div>',
+        '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Sub Total</div><input id="crm-neg-subtotal" type="number" step="0.01" value="' + valSub.toFixed(2) + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #d1d5db;border-radius:6px;background:#e5e7eb;color:#15803d;font-weight:bold;text-align:right;font-size:12px;"></div>',
+        '<div><div style="font-size:10px;font-weight:bold;color:#4b5563;">Desconto</div><input id="crm-neg-desconto" type="number" step="0.01" value="' + valDesc.toFixed(2) + '" oninput="window.gcRecalcularTotalPropostaCRM()" style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#dc2626;font-weight:bold;text-align:right;font-size:12px;"></div>',
+        '<div><div style="font-size:10px;font-weight:bold;color:#1e3a8a;">Total</div><input id="crm-neg-val" type="number" step="0.01" value="' + valTotal.toFixed(2) + '" readonly style="width:100%;box-sizing:border-box;padding:5px;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-weight:bold;text-align:right;font-size:12px;"></div>',
       '</div>',
-      '<div id="crm-campos-tecnicos-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;">' +
-        '<div id="crm-campos-tecnicos-titulo" style="font-size:12px;font-weight:bold;color:#1e3a8a;margin-bottom:6px;">📋 Dados Técnicos / Serviços</div>' +
-        '<div id="crm-tec-pragas-wrap" style="display:none;">' +
-          '<input id="crm-tec-pragas" placeholder="Pragas encontradas ou verificadas" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
-          '<input id="crm-tec-areaint" placeholder="Descrição Área Interna" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
-          '<input id="crm-tec-areaext" placeholder="Descrição Área Externa" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">' +
-        '</div>' +
-        '<div id="crm-tec-portaiscas-wrap" style="display:none;">' +
-          '<textarea id="crm-tec-portaiscas" rows="2" placeholder="Relação de Portas iscas e armadilhas (quantidades, locais...)" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;font-size:12px;margin-bottom:6px;resize:vertical;"></textarea>' +
-        '</div>' +
-        '<textarea id="crm-tec-detalhes-serv" rows="3" placeholder="Detalhes técnicos / Levantamento do serviço selecionado..." style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #93c5fd;background:#eff6ff;border-radius:8px;font-size:12px;margin-bottom:0;resize:vertical;"></textarea>' +
+      '<div id="crm-campos-tecnicos-box" style="display:' + (temDadosTec ? 'block' : 'none') + ';background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;">',
+        '<div id="crm-campos-tecnicos-titulo" style="font-size:12px;font-weight:bold;color:#1e3a8a;margin-bottom:6px;">📋 Dados Técnicos / Serviços</div>',
+        '<div id="crm-tec-pragas-wrap" style="display:' + ((pack.pragas || pack.area_int || pack.area_ext) ? 'block' : 'none') + ';">',
+          '<input id="crm-tec-pragas" value="' + (pack.pragas || '').replace(/"/g, '&quot;') + '" placeholder="Pragas encontradas ou verificadas" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">',
+          '<input id="crm-tec-areaint" value="' + (pack.area_int || '').replace(/"/g, '&quot;') + '" placeholder="Descrição Área Interna" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">',
+          '<input id="crm-tec-areaext" value="' + (pack.area_ext || '').replace(/"/g, '&quot;') + '" placeholder="Descrição Área Externa" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:6px;">',
+        '</div>',
+        '<div id="crm-tec-portaiscas-wrap" style="display:' + (pack.porta_iscas ? 'block' : 'none') + ';">',
+          '<textarea id="crm-tec-portaiscas" rows="2" placeholder="Relação de Portas iscas e armadilhas (quantidades, locais...)" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;font-size:12px;margin-bottom:6px;resize:vertical;">' + (pack.porta_iscas || '') + '</textarea>',
+        '</div>',
+        '<textarea id="crm-tec-detalhes-serv" rows="2" placeholder="Detalhes técnicos / Levantamento do serviço selecionado..." style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #93c5fd;background:#eff6ff;border-radius:8px;font-size:12px;margin-bottom:0;resize:vertical;">' + (pack.detalhes || '') + '</textarea>',
       '</div>',
-      '<textarea id="crm-neg-obs" rows="2" placeholder="Observação" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:10px;resize:vertical;"></textarea>',
+      '<textarea id="crm-neg-obs" rows="2" placeholder="Observação" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:12px;margin-bottom:10px;resize:vertical;">' + (pack.obs || '') + '</textarea>',
       '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">3. Fotos da Vistoria (Opcional):</div>',
       '<div style="display:flex;gap:8px;margin-bottom:6px;">',
         '<button type="button" onclick="document.getElementById(\'crm-inp-cam\').click()" style="flex:1;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:12px;font-weight:bold;">📷 Câmera</button>',
@@ -808,24 +818,31 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
       '</div>',
       '<div id="crm-vp-fotos-preview" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>',
       '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">4. Aprovação mediante Assinatura:</div>',
-      '<input id="crm-vp-assinante" placeholder="Nome completo de quem está assinando *" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:6px;font-size:13px;">',
-      '<button type="button" onclick="window.gcAbrirTelaCheiaAssinaturaCRM()" style="width:100%;padding:11px;border-radius:8px;border:1px dashed #1e3a8a;background:#eff6ff;color:#1e3a8a;font-weight:bold;font-size:13px;margin-bottom:6px;">✍️ Assinar na Tela (Tela Cheia Deitada)</button>',
-      '<div id="crm-vp-assinatura-preview-box" style="display:none;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:6px;text-align:center;margin-bottom:6px;">' +
-      '<img id="crm-vp-assinatura-img" style="width:100% !important;height:auto !important;max-height:180px !important;object-fit:contain;display:block;margin:0 auto;">' +
-      '<button type="button" onclick="window.gcLimparAssinaturaCRM()" style="margin-top:4px;background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:3px 10px;font-size:11px;font-weight:bold;">Refazer Assinatura</button>' +
+      '<input id="crm-vp-assinante" value="' + ((neg && neg.nome_assinante) || '').replace(/"/g, '&quot;') + '" placeholder="Nome completo de quem está assinando *" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:8px;font-size:13px;">',
+      '<button type="button" onclick="window.gcAbrirTelaCheiaAssinaturaCRM()" style="width:100%;padding:11px;border-radius:8px;border:1px dashed #1e3a8a;background:#eff6ff;color:#1e3a8a;font-weight:bold;font-size:13px;margin-bottom:8px;">✍️ Assinar na Tela (Tela Cheia Deitada)</button>',
+      '<div id="crm-vp-assinatura-preview-box" style="display:' + (assAnterior ? 'block' : 'none') + ';border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:6px;text-align:center;margin-bottom:8px;">',
+        '<img id="crm-vp-assinatura-img" src="' + assAnterior + '" style="width:100% !important;height:auto !important;max-height:180px !important;object-fit:contain;display:block;margin:0 auto;">',
+        '<button type="button" onclick="window.gcLimparAssinaturaCRM()" style="margin-top:4px;background:#fee2e2;color:#991b1b;border:0;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:bold;">Refazer Assinatura</button>',
       '</div>',
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">',
-      '<button type="button" onclick="window.gcFecharModalCRM()" style="padding:10px 14px;border-radius:8px;border:0;background:#e5e7eb;font-weight:bold;">Cancelar</button>',
-       '<button type="button" onclick="window.gcSalvarVistoriaPropostaCRM(' + (idnegocio || 0) + ', ' + idcliente + ')" style="flex:1;padding:10px 14px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Concluir e Enviar Gold Control</button>',
-       '</div>'
+        '<button type="button" onclick="window.gcFecharModalCRM()" style="padding:10px 14px;border-radius:8px;border:0;background:#e5e7eb;font-weight:bold;">Cancelar</button>',
+              '<button type="button" onclick="window.gcSalvarVistoriaPropostaCRM(' + (idnegocio || 0) + ', ' + idcliente + ')" style="flex:1;padding:10px 14px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;">Concluir e Enviar Gold Control</button>',
+      '</div>'
     ].join('');
 
     elOverlay.appendChild(box);
     area.innerHTML = '';
     area.appendChild(elOverlay);
     window.gcAdicionarLinhaServicoCRM();
+    if (neg) {
+      if (neg.titulo) document.getElementById('crm-neg-tit').value = neg.titulo;
+      if (document.getElementById('crm-neg-desconto')) document.getElementById('crm-neg-desconto').value = valDesc.toFixed(2);
+      if (document.getElementById('crm-neg-subtotal')) document.getElementById('crm-neg-subtotal').value = valSub.toFixed(2);
+      if (document.getElementById('crm-neg-val')) document.getElementById('crm-neg-val').value = valTotal.toFixed(2);
+    }
     window.gcIniciarCanvasAssinaturaCRM();
   };
+
   window.gcRenderFotosVistoriaCRM = () => {
     const prev = document.getElementById('crm-vp-fotos-preview');
     if (!prev) return;
@@ -1021,16 +1038,31 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
       '</div>';
     document.body.appendChild(wrap);
 
-    const canvas = document.getElementById('crm-fs-canvas');
-    canvas.width = canvas.offsetWidth || window.innerWidth;
-    canvas.height = canvas.offsetHeight || (window.innerHeight - 120);
+      const canvas = document.getElementById('crm-fs-canvas');
     const ctx = canvas.getContext('2d');
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
     let desenhou = false;
     let desenhando = false;
 
+    const ajustarTamanhoCanvas = () => {
+      const w = canvas.offsetWidth || window.innerWidth;
+      const h = canvas.offsetHeight || (window.innerHeight - 120);
+      if (canvas.width === w && canvas.height === h) return;
+      let backup = null;
+      if (desenhou && canvas.width > 0 && canvas.height > 0) {
+        backup = document.createElement('canvas');
+        backup.width = canvas.width;
+        backup.height = canvas.height;
+        backup.getContext('2d').drawImage(canvas, 0, 0);
+      }
+      canvas.width = w;
+      canvas.height = h;
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      if (backup) ctx.drawImage(backup, 0, 0);
+    };
+    ajustarTamanhoCanvas();
+    window.addEventListener('resize', ajustarTamanhoCanvas);
     const getPos = (e) => {
       const r = canvas.getBoundingClientRect();
       const t = e.touches ? e.touches[0] : e;
