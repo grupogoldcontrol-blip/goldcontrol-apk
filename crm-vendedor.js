@@ -557,6 +557,7 @@
       await apiPost('tbcrm_negocio', { idempresa: vendedorAtual.idempresa || 1, idcliente, idvendedor: vendedorAtual.idtecnico, titulo: `Contato comercial - ${nomeCliente(idcliente)}`, valor_estimado: 0, etapa: 'CONTATO' });
       window.gcAbrirFunilEtapa('CONTATO');
     }
+    };
       window.gcAbrirReagendarTarefaCRM = (idtarefa, dataAtualIso) => {
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
