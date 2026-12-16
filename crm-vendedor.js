@@ -384,10 +384,13 @@ function renderizarCRM() {
     <div id="gc-crm-modal-area"></div>
   `;
 }
+  window.gcNavegarCRM = (aba) => { abaAtiva = aba; renderizarCRM(); };
+window.gcMudarAbaTarefas = (aba) => { abaTarefasAtiva = aba; renderizarCRM(); };
+window.gcMudarEtapaFunil = (et) => { etapaFunilAtiva = et; renderizarCRM(); };
+window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
   window.gcConcluirTarefa = async (idtarefa, idcliente) => {
     const acao = prompt('Qual foi a ação tomada / resultado deste contato?');
     if (acao === null) return;
-
     let gpsStr = '';
     try {
       const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 6000 }));
