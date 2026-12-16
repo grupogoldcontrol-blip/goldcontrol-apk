@@ -255,12 +255,11 @@ function renderizarCRM() {
             <strong style="font-size:15px;">Tarefas Pendentes (${pendentes.length})</strong>
             <button onclick="window.gcAbrirModalCRM('tarefa')" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:bold;">+ Agendar visita</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;margin-top:10px;">
-            <div style="background:#f9fafb;padding:10px;border-radius:8px;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;">${dadosCRM.tarefas.length}</div><div style="font-size:11px;color:#6b7280;">Cadastradas</div></div>
-            <div style="background:#fef2f2;padding:10px;border-radius:8px;"><div style="font-size:18px;font-weight:bold;color:#dc2626;">${pendentes.length}</div><div style="font-size:11px;color:#6b7280;">Pendentes</div></div>
-            <div style="background:#f0fdf4;padding:10px;border-radius:8px;"><div style="font-size:18px;font-weight:bold;color:#15803d;">${finalizadas.length}</div><div style="font-size:11px;color:#6b7280;">Finalizadas</div></div>
-          </div>
-        </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;margin-top:10px;">
+              <div onclick="window.gcAbrirTarefasFiltro('TODAS')" style="cursor:pointer;background:#f9fafb;padding:10px;border-radius:8px;border:1px solid #e5e7eb;"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;">${dadosCRM.tarefas.length}</div><div style="font-size:11px;color:#6b7280;">Cadastradas</div></div>
+              <div onclick="window.gcAbrirTarefasFiltro('PENDENTES')" style="cursor:pointer;background:#fef2f2;padding:10px;border-radius:8px;border:1px solid #fecaca;"><div style="font-size:18px;font-weight:bold;color:#dc2626;">${pendentes.length}</div><div style="font-size:11px;color:#6b7280;">Pendentes</div></div>
+              <div onclick="window.gcAbrirTarefasFiltro('FINALIZADAS')" style="cursor:pointer;background:#f0fdf4;padding:10px;border-radius:8px;border:1px solid #bbf7d0;"><div style="font-size:18px;font-weight:bold;color:#15803d;">${finalizadas.length}</div><div style="font-size:11px;color:#6b7280;">Finalizadas</div></div>
+            </div>
         <div style="background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);">
           <strong style="font-size:15px;display:block;margin-bottom:10px;">Funil de Vendas (Resumo)</strong>
           <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
@@ -280,13 +279,14 @@ function renderizarCRM() {
         </div>
       </div>`;
   } else if (abaAtiva === 'tarefas') {
-    const lista = abaTarefasAtiva === 'PENDENTES' ? pendentes : finalizadas;
-    conteudo = `
-      <div style="padding:14px;">
-        <div style="display:flex;gap:8px;margin-bottom:12px;">
-          <button onclick="window.gcMudarAbaTarefas('PENDENTES')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;background:${abaTarefasAtiva === 'PENDENTES' ? '#1e3a8a' : '#e5e7eb'};color:${abaTarefasAtiva === 'PENDENTES' ? '#fff' : '#374151'};">Pendentes (${pendentes.length})</button>
-          <button onclick="window.gcMudarAbaTarefas('FINALIZADAS')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;background:${abaTarefasAtiva === 'FINALIZADAS' ? '#15803d' : '#e5e7eb'};color:${abaTarefasAtiva === 'FINALIZADAS' ? '#fff' : '#374151'};">Finalizadas (${finalizadas.length})</button>
-        </div>
+      const lista = abaTarefasAtiva === 'TODAS' ? dadosCRM.tarefas : (abaTarefasAtiva === 'PENDENTES' ? pendentes : finalizadas);
+      conteudo = `
+        <div style="padding:14px;">
+          <div style="display:flex;gap:6px;margin-bottom:12px;">
+            <button onclick="window.gcMudarAbaTarefas('TODAS')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'TODAS' ? '#1e40af' : '#e5e7eb'};color:${abaTarefasAtiva === 'TODAS' ? '#fff' : '#374151'};">Cadastradas (${dadosCRM.tarefas.length})</button>
+            <button onclick="window.gcMudarAbaTarefas('PENDENTES')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'PENDENTES' ? '#dc2626' : '#e5e7eb'};color:${abaTarefasAtiva === 'PENDENTES' ? '#fff' : '#374151'};">Pendentes (${pendentes.length})</button>
+            <button onclick="window.gcMudarAbaTarefas('FINALIZADAS')" style="flex:1;padding:8px;border-radius:8px;border:0;font-weight:bold;font-size:12px;background:${abaTarefasAtiva === 'FINALIZADAS' ? '#15803d' : '#e5e7eb'};color:${abaTarefasAtiva === 'FINALIZADAS' ? '#fff' : '#374151'};">Finalizadas (${finalizadas.length})</button>
+          </div>
         ${lista.map((t) => `
           <div style="background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,.06);border-left:4px solid ${t.concluida ? '#15803d' : '#eab308'};">
             <div style="display:flex;justify-content:space-between;font-size:12px;color:#6b7280;">
@@ -300,16 +300,26 @@ function renderizarCRM() {
             </div>
           </div>
         `).join('') || '<div style="text-align:center;color:#9ca3af;padding:30px;">Nenhuma tarefa nesta aba.</div>'}
-      </div>`;
-  } else if (abaAtiva === 'contatos') {
-    conteudo = `
-      <div style="padding:14px;">
-        <div style="display:flex;gap:8px;margin-bottom:12px;">
-          <input id="gc-busca-cli" value="${buscaContato}" oninput="window.gcFiltrarClientes(this.value)" placeholder="Buscar cliente Gold Control / Lead..." style="flex:1;padding:10px;border-radius:8px;border:1px solid #d1d5db;font-size:14px;">
-          <button onclick="window.gcAbrirModalCRM('cliente')" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:0 14px;font-weight:bold;font-size:13px;">+ Novo</button>
-        </div>
-        <div id="gc-lista-contatos-wrap">${window.gcRenderListaContatosHTML()}</div>
-      </div>`;
+    } else if (abaAtiva === 'contatos') {
+      const filtrados = dadosCRM.clientes.filter((c) => !buscaContato || ((c.nome || '') + ' ' + (c.fantasia || '') + ' ' + (c.cpfcnpj || '')).toLowerCase().includes(buscaContato.toLowerCase()));
+      conteudo = `
+        <div style="padding:14px;">
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <input id="gc-busca-cli" value="${buscaContato}" oninput="window.gcFiltrarClientes(this.value)" placeholder="Buscar cliente Gold Control / Lead..." style="flex:1;padding:10px;border-radius:8px;border:1px solid #d1d5db;font-size:14px;">
+            <button onclick="window.gcAbrirModalCRM('cliente')" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:0 14px;font-weight:bold;font-size:13px;">+ Novo</button>
+          </div>
+          ${filtrados.slice(0, 80).map((c) => `
+            <div style="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.05);">
+              <div style="font-weight:bold;font-size:14px;">${c.fantasia || c.nome}</div>
+              <div style="font-size:12px;color:#6b7280;margin-top:2px;">${c.cpfcnpj || 'Sem CNPJ/CPF'} • ${c.cidade || ''}</div>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button onclick="window.gcAbrirModalCRM('negocio', ${c.idcliente})" style="background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;">+ Proposta</button>
+                <button onclick="window.gcAbrirModalCRM('tarefa', ${c.idcliente})" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;">+ Visita</button>
+                ${c.rota_mapa ? `<a href="geo:${c.rota_mapa}?q=${c.rota_mapa}" style="background:#fef3c7;color:#92400e;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:bold;text-decoration:none;">Mapa</a>` : ''}
+              </div>
+            </div>
+          `).join('') || '<div style="text-align:center;color:#9ca3af;padding:24px;">Nenhum contato encontrado.</div>'}
+        </div>`;
   } else if (abaAtiva === 'negocios') {
     const etapas = [
       { id: 'CONTATO', label: 'Contato' },
@@ -341,8 +351,6 @@ function renderizarCRM() {
             <div style="font-size:14px;font-weight:bold;color:#15803d;margin-top:6px;">${moeda(n.valor_estimado)}</div>
             <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
               <button onclick="window.gcTracarRotaClienteCRM(${n.idcliente})" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold;">🧭 Rota</button>
-              <button onclick="window.gcAbrirArquivosNegocioCRM(${n.idnegocio})" style="background:#f3f4f6;color:#111827;border:1px solid #d1d5db;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold;">📁 Arquivos</button>
-               <button onclick="window.gcTracarRotaClienteCRM(${n.idcliente})" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold;">🧭 Rota</button>
               <button onclick="window.gcAbrirArquivosNegocioCRM(${n.idnegocio})" style="background:#f3f4f6;color:#111827;border:1px solid #d1d5db;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold;">📁 Arquivos</button>
               ${n.etapa === 'CONTATO' ? `<button onclick="window.gcAbrirModalCRM('negocio', ${n.idcliente})" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold;">📄 Gerar Proposta</button>` : ''}
               ${n.etapa === 'PROPOSTA' ? `
@@ -1563,10 +1571,6 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
             '<button type="button" onclick="document.getElementById(\'crm-inp-audio\').click()" style="flex:1;padding:9px;border-radius:8px;border:1px solid #1e3a8a;background:#eff6ff;color:#1e3a8a;font-weight:bold;font-size:12px;">🎵 Escolher do Telefone</button>' +
             '<button type="button" onclick="window.gcTocarAlarmeCRM()" style="padding:9px 12px;border-radius:8px;border:0;background:#15803d;color:#fff;font-weight:bold;font-size:12px;">▶️ Testar</button>' +
             '<input id="crm-inp-audio" type="file" accept="audio/*" style="display:none;" onchange="window.gcSalvarAudioTelefoneCRM(this)">' +
-          '</div>' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:14px;">' +
-            '<div><strong style="font-size:13px;display:block;">📳 Vibrar ao tocar na tela</strong><span style="font-size:11px;color:#64748b;">Retorno tátil nos botões do CRM</span></div>' +
-            '<input id="crm-chk-vibrar" type="checkbox" ' + (vibrarAtivo ? 'checked' : '') + ' onchange="localStorage.setItem(\'gc_crm_vibrar_toque\', this.checked ? \'S\' : \'N\'); if(this.checked && navigator.vibrate) navigator.vibrate(40);" style="width:20px;height:20px;">' +
           '</div>' +
           '<div style="display:flex;justify-content:flex-end;">' +
             '<button type="button" onclick="window.gcFecharModalCRM()" style="padding:9px 16px;border-radius:8px;border:0;background:#1e3a8a;color:#fff;font-weight:bold;">Concluir</button>' +
