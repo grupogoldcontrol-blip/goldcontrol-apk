@@ -202,7 +202,7 @@
     sincronizarFilaOfflineCRM();
     const [clientes, negocios, tarefas, historico, servicos] = await Promise.all([
       apiGet('tbcliente?select=idcliente,nome,fantasia,cpfcnpj,email,telefone,endereco,bairro,cidade,rota_mapa&order=nome.asc&limit=300'),
-      apiGet(`tbcrm_negocio?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc`),
+      apiGet(`tbcrm_negocio?idvendedor=eq.${vendedorAtual.idtecnico}&order=idnegocio.desc`),
       apiGet(`tbcrm_tarefa?idvendedor=eq.${vendedorAtual.idtecnico}&order=data_agendamento.asc`),
       apiGet(`tbcrm_historico?idvendedor=eq.${vendedorAtual.idtecnico}&order=criado_em.desc&limit=20`),
           apiGet('tbmodoaplicacao?select=*&order=descricao.asc')
@@ -406,7 +406,9 @@
         { id: 'GANHO', label: 'Ganho' },
         { id: 'PERDIDO', label: 'Perdido' }
       ];
-      const listaNeg = dadosCRM.negocios.filter((n) => n.etapa === etapaFunilAtiva);
+      const listaNeg = dadosCRM.negocios
+      .filter((n) => n.etapa === etapaFunilAtiva)
+      .sort((a, b) => Number(b.idnegocio || b.id || 0) - Number(a.idnegocio || a.id || 0));
       conteudo = `
         <div style="padding:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -513,21 +515,32 @@
     etapaFunilAtiva = etapa;
     renderizarCRM();
   };
-   window.gcTracarRotaVisitaCRM = (idcliente) => {
-    const cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
+     window.gcTracarRotaVisitaCRM = async (idcliente) => {
+    let cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
+    if (navigator.onLine) {
+      try {
+        const res = await apiGet(`tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,fantasia,endereco,bairro,cidade,rota_mapa`);
+        if (Array.isArray(res) && res.length > 0) cli = res[0];
+      } catch (e) {}
+    }
     if (!cli) return alert('Cliente não encontrado.');
-    const coord = cli.rota_mapa && String(cli.rota_mapa).trim();
-    const mapsBase = 'https://google.com' + '/maps/dir/?api=1&destination=';
+    const rawRota = String(cli.rota_mapa || '').trim();
+    const matchCoord = rawRota.match(/(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)/);
+    const mapsBase = 'https://www.google.' + 'com/maps/dir/?api=1&destination=';
     let urlFinal = '';
-    if (coord && /-?\d+\.\d+/.test(coord)) {
-      urlFinal = mapsBase + encodeURIComponent(coord);
+    if (matchCoord) {
+      urlFinal = mapsBase + encodeURIComponent(`${matchCoord[1]},${matchCoord[2]}`);
+    } else if (/^https?:\/\//i.test(rawRota)) {
+      urlFinal = rawRota;
     } else {
       const destino = [cli.endereco, cli.bairro, cli.cidade, 'MG'].filter(Boolean).join(', ');
       if (!destino) return alert('Cliente sem coordenadas GPS nem endereço cadastrado.');
       urlFinal = mapsBase + encodeURIComponent(destino);
     }
     const win = window.open(urlFinal, '_blank');
-    if (!win) window.location.href = urlFinal;
+    if (!win || win.closed || typeof win.closed === 'undefined') {
+      window.location.href = urlFinal;
+    }
   };
   window.gcAbrirDecisaoTarefaCRM = (idtarefa, idcliente) => {
     const area = document.getElementById('gc-crm-modal-area');
