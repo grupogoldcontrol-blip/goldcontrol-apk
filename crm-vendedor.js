@@ -711,6 +711,7 @@
   window.gcFinalizarTarefaMoverCRM = async (idtarefa, idcliente, acao) => {
     const area = document.getElementById('gc-crm-modal-area');
     if (area) area.innerHTML = '';
+    const tarefaOrig = (dadosCRM.tarefas || []).find((t) => String(t.idtarefa) === String(idtarefa)) || null;
     try {
       await apiPost('tbcrm_historico', {
         idcliente,
@@ -748,9 +749,26 @@
       }
       if (navigator.onLine) await carregarDadosCRM();
       else renderizarCRM();
-                 if (acao === 'PROPOSTA') {
-        window.gcAbrirVistoriaPropostaCRM(0, idcliente);
-      } else if (acao === 'CONTATO') {
+   if (acao === 'PROPOSTA') {
+  window._gcPrePropostaSGAE = tarefaOrig ? {
+    idnegocio: '',
+    idos_sgae: tarefaOrig.idos_sgae || '',
+    tipo_documento: 'ORCAMENTO',
+    titulo: tarefaOrig.servico || tarefaOrig.descricao || ('Proposta - ' + nomeCliente(idcliente)),
+    valor_estimado: Number(tarefaOrig.valor || tarefaOrig.valor_estimado || 0),
+    servicos_interesse: JSON.stringify({
+      idos_sgae: tarefaOrig.idos_sgae || '',
+      detalhes: tarefaOrig.descricao || '',
+      obs: [
+        tarefaOrig.idos_sgae ? ('OS SGAE #' + tarefaOrig.idos_sgae) : '',
+        tarefaOrig.descricao || '',
+        tarefaOrig.observacao || tarefaOrig.obs || ''
+      ].filter(Boolean).join(' | ')
+    })
+  } : null;
+
+  window.gcAbrirModalCRM('negocio', idcliente);
+} else if (acao === 'CONTATO') {
         await apiPost('tbcrm_negocio', {
           idempresa: vendedorAtual.idempresa || 1,
           idcliente,
@@ -952,7 +970,7 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     const valSub = valTotal + valDesc;
     const temDadosTec = Boolean(pack.pragas || pack.area_int || pack.area_ext || pack.porta_iscas || pack.detalhes);
     const assAnterior = (neg && neg.assinatura_base64) || '';
-
+    const idOsSgaeAtual = (neg && neg.idos_sgae) || pack.idos_sgae || '';
     const elOverlay = document.createElement('div');
     elOverlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;overflow-y:auto;';
     elOverlay.onclick = (e) => { if (e.target === elOverlay) window.gcFecharModalCRM(); };
@@ -965,6 +983,8 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
         '<span style="font-size:11px;background:#dbeafe;color:#1e40af;padding:3px 8px;border-radius:999px;font-weight:bold;">⏱️ Início: ' + horaFmt + '</span>',
       '</div>',
       '<div style="font-size:12px;color:#4b5563;margin-bottom:10px;">Cliente: <strong>' + nomeCli + '</strong></div>',
+      '<input id="crm-neg-idos-sgae" type="hidden" value="' + idOsSgaeAtual + '">',
+(idOsSgaeAtual ? '<div style="font-size:11px;background:#fef3c7;color:#92400e;padding:4px 8px;border-radius:6px;font-weight:bold;margin-bottom:8px;">🔗 Vinculado à OS SGAE #' + idOsSgaeAtual + '</div>' : ''),
       '<div style="font-size:12px;font-weight:bold;color:#374151;margin-bottom:4px;">1. Tipo de Documento Gold Control:</div>',
       '<select id="crm-vp-tipo" style="width:100%;padding:9px;border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;font-size:14px;font-weight:bold;">',
         '<option value="PROPOSTA"' + (neg && neg.tipo_documento !== 'VISTORIA' ? ' selected' : '') + '>📄 Proposta Comercial / Orçamento</option>',
@@ -1482,26 +1502,43 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     }
   };
 
-  window.gcAprovarPropostaGoldControl = async (idnegocio) => {
-    const neg = dadosCRM.negocios.find((n) => n.idnegocio === idnegocio);
-    if (!neg) return;
-    const novaOs = await apiPost('tbos', {
-      idempresa: vendedorAtual.idempresa || 1,
-      idcliente: neg.idcliente,
-      idtecnico: vendedorAtual.idtecnico,
-      idvendedor: vendedorAtual.idtecnico,
-      tipo_registro: neg.tipo_documento || 'PROPOSTA',
-      valor_total: neg.valor_estimado || 0,
-      observacao_os: `[${neg.tipo_documento === 'VISTORIA' ? 'VISTORIA CRM' : 'PROPOSTA CRM'} #${neg.idnegocio}] ${neg.titulo} - ${neg.servicos_interesse || ''}`,
-      datahora_agendado: new Date().toISOString()
-    });
-    const idosGerada = Array.isArray(novaOs) && novaOs[0] ? novaOs[0].idos : null;
-      await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'GANHO', idos_gerada: null, atualizado_em: new Date().toISOString() });
-    await apiPost('tbcrm_historico', { idcliente: neg.idcliente, idnegocio, idvendedor: vendedorAtual.idtecnico, tipo: 'GANHO', comentario: `Proposta aprovada (${moeda(neg.valor_estimado)}) e enviada ao Gold Control.` });
-    alert('Proposta aprovada e enviada ao Gold Control!');
-    carregarDadosCRM();
-  };
+window.gcAprovarPropostaGoldControl = async (idnegocio) => {
+  const neg = dadosCRM.negocios.find((n) => String(n.idnegocio) === String(idnegocio));
+  if (!neg) return;
 
+  let idOsSgae = '';
+  try { idOsSgae = JSON.parse(neg.servicos_interesse || '{}').idos_sgae || ''; } catch (e) {}
+  const tagSgae = idOsSgae ? ` [OS SGAE #${idOsSgae}]` : '';
+
+  const novaOs = await apiPost('tbos', {
+    idempresa: vendedorAtual.idempresa || 1,
+    idcliente: neg.idcliente,
+    idtecnico: vendedorAtual.idtecnico,
+    idvendedor: vendedorAtual.idtecnico,
+    tipo_registro: neg.tipo_documento || 'PROPOSTA',
+    valor_total: neg.valor_estimado || 0,
+    observacao_os: `[${neg.tipo_documento === 'VISTORIA' ? 'VISTORIA CRM' : 'PROPOSTA CRM'} #${neg.idnegocio}]${tagSgae} ${neg.titulo} - ${neg.servicos_interesse || ''}`,
+    datahora_agendado: new Date().toISOString()
+  });
+
+  const idosGerada = Array.isArray(novaOs) && novaOs[0] ? novaOs[0].idos : null;
+  await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, {
+    etapa: 'GANHO',
+    idos_gerada: idosGerada,
+    atualizado_em: new Date().toISOString()
+  });
+
+  await apiPost('tbcrm_historico', {
+    idcliente: neg.idcliente,
+    idnegocio,
+    idvendedor: vendedorAtual.idtecnico,
+    tipo: 'GANHO',
+    comentario: `Proposta aprovada (${moeda(neg.valor_estimado)})${tagSgae} e enviada ao Gold Control.`
+  });
+
+  alert('Proposta aprovada e enviada ao Gold Control!');
+  carregarDadosCRM();
+};
   window.gcMarcarPerdido = async (idnegocio) => {
     const motivo = prompt('Motivo da perda (ex.: Preço, Concorrência, Sem retorno):') || 'Não informado';
     await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO', motivo_perda: motivo });
@@ -1797,7 +1834,11 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
         '</div>' +
         '</div>';
     } else if (tipo === 'negocio') {
-      const negEd = idnegocioEdit ? dadosCRM.negocios.find((x) => Number(x.idnegocio) === Number(idnegocioEdit)) : null;
+    let negEd = idnegocioEdit ? dadosCRM.negocios.find((x) => Number(x.idnegocio) === Number(idnegocioEdit)) : null;
+if (!negEd && window._gcPrePropostaSGAE) {
+  negEd = window._gcPrePropostaSGAE;
+  window._gcPrePropostaSGAE = null;
+}
       let packEd = {};
       if (negEd && negEd.servicos_interesse) {
         try { packEd = JSON.parse(negEd.servicos_interesse); } catch (e) { packEd = { obs: negEd.servicos_interesse }; }
@@ -1812,6 +1853,7 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
         '<div style="' + boxStyle + '">' +
           '<strong style="font-size:16px;display:block;margin-bottom:10px;">' + (negEd ? 'Evoluir Contato → Proposta' : 'Nova Proposta / Orçamento') + '</strong>' +
           '<input id="crm-neg-id-edit" type="hidden" value="' + (negEd ? negEd.idnegocio : '') + '">' +
+        '<input id="crm-neg-idos-sgae" type="hidden" value="' + ((negEd && negEd.idos_sgae) || packEd.idos_sgae || '') + '">' +
           datalistClientes +
           '<select id="crm-neg-tipo-doc" style="' + inpStyle + 'font-weight:bold;color:#1e3a8a;background:#eff6ff;border-color:#bfdbfe;">' +
             '<option value="ORCAMENTO"' + (tipoDocAtual !== 'VISTORIA' ? ' selected' : '') + '>📄 Tipo: Orçamento / Proposta</option>' +
@@ -1858,13 +1900,17 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
           '</div>' +
         '</div>' +
       '</div>';
-      window.gcAdicionarLinhaServicoCRM();
-            if (negEd) {
-        if (negEd.titulo) document.getElementById('crm-neg-tit').value = negEd.titulo;
-        if (document.getElementById('crm-neg-desconto')) document.getElementById('crm-neg-desconto').value = descAtual.toFixed(2);
-        if (document.getElementById('crm-neg-subtotal')) document.getElementById('crm-neg-subtotal').value = subAtual.toFixed(2);
-        if (document.getElementById('crm-neg-val')) document.getElementById('crm-neg-val').value = valAtual.toFixed(2);
-      }
+window.gcAdicionarLinhaServicoCRM();
+if (negEd) {
+  if (negEd.titulo) document.getElementById('crm-neg-tit').value = negEd.titulo;
+  const primeiraDesc = document.querySelector('#crm-neg-lista-servicos .crm-serv-desc');
+  const primeiroVal = document.querySelector('#crm-neg-lista-servicos .crm-serv-val');
+  if (primeiraDesc && negEd.titulo) primeiraDesc.value = negEd.titulo;
+  if (primeiroVal && valAtual > 0) primeiroVal.value = valAtual.toFixed(2);
+  if (document.getElementById('crm-neg-desconto')) document.getElementById('crm-neg-desconto').value = descAtual.toFixed(2);
+  if (document.getElementById('crm-neg-subtotal')) document.getElementById('crm-neg-subtotal').value = subAtual.toFixed(2);
+  if (document.getElementById('crm-neg-val')) document.getElementById('crm-neg-val').value = valAtual.toFixed(2);
+}
     } else if (tipo === 'tarefa') {
       area.innerHTML =
         '<div onclick="if(event.target===this)window.gcFecharModalCRM()" style="' + overlayStyle + '">' +
@@ -1980,6 +2026,8 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
 
     const idEditEl = document.getElementById('crm-neg-id-edit');
     const idEdit = idEditEl && idEditEl.value ? parseInt(idEditEl.value, 10) : null;
+    const idOsSgaeEl = document.getElementById('crm-neg-idos-sgae');
+    const idos_sgae = idOsSgaeEl && idOsSgaeEl.value ? idOsSgaeEl.value.trim() : '';
     const tipoDocEl = document.getElementById('crm-neg-tipo-doc');
     const tipo_documento = tipoDocEl ? tipoDocEl.value : 'ORCAMENTO';
 
@@ -1995,20 +2043,18 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
     const areaExtEl = document.getElementById('crm-tec-areaext');
     const portaIscasEl = document.getElementById('crm-tec-portaiscas');
     const detalhesEl = document.getElementById('crm-tec-detalhes-serv');
-
     const observacao = obsEl ? obsEl.value.trim() : '';
     const packTecnico = JSON.stringify({
-      obs: observacao,
-      desconto: desconto,
-      pragas: pragasEl ? pragasEl.value.trim() : '',
-      area_int: areaIntEl ? areaIntEl.value.trim() : '',
-      area_ext: areaExtEl ? areaExtEl.value.trim() : '',
-      porta_iscas: portaIscasEl ? portaIscasEl.value.trim() : '',
-      detalhes: detalhesEl ? detalhesEl.value.trim() : ''
-    });
-
+  idos_sgae: idos_sgae,
+  obs: observacao,
+  desconto: desconto,
+  pragas: pragasEl ? pragasEl.value.trim() : '',
+  area_int: areaIntEl ? areaIntEl.value.trim() : '',
+  area_ext: areaExtEl ? areaExtEl.value.trim() : '',
+  porta_iscas: portaIscasEl ? portaIscasEl.value.trim() : '',
+  detalhes: detalhesEl ? detalhesEl.value.trim() : ''
+});
     if (!titulo) return alert('Informe o título da proposta.');
-
     const payload = {
       idempresa: vendedorAtual.idempresa || 1,
       idcliente,
@@ -2090,18 +2136,20 @@ window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
 
   let ultimoServicoAplicadoTec = '';
 
-  window.gcMontarPackTecnicoCRM = () => {
-    const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-    const obsFinal = [val('crm-tec-detalhes-serv'), val('crm-neg-obs')].filter(Boolean).join('\n');
-    return JSON.stringify({
-      obs: obsFinal,
-      pragas: val('crm-tec-pragas'),
-      area_int: val('crm-tec-areaint'),
-      area_ext: val('crm-tec-areaext'),
-      porta_iscas: val('crm-tec-portaiscas')
-    });
-  };
-
+window.gcMontarPackTecnicoCRM = () => {
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const obsFinal = [val('crm-tec-detalhes-serv'), val('crm-neg-obs')].filter(Boolean).join('\n');
+  const descEl = document.getElementById('crm-neg-desconto');
+  return JSON.stringify({
+    idos_sgae: val('crm-neg-idos-sgae'),
+    obs: obsFinal,
+    desconto: descEl ? (parseFloat(descEl.value) || 0) : 0,
+    pragas: val('crm-tec-pragas'),
+    area_int: val('crm-tec-areaint'),
+    area_ext: val('crm-tec-areaext'),
+    porta_iscas: val('crm-tec-portaiscas')
+  });
+};
   window.gcTracarRotaClienteCRM = (idcliente) => {
     const c = dadosCRM.clientes.find((x) => String(x.idcliente) === String(idcliente));
     if (!c) return alert('Cliente não encontrado.');
