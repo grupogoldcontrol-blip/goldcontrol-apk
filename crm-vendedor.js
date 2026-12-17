@@ -107,40 +107,84 @@
     return Object.assign({ 'Content-Type': 'application/json', 'Prefer': prefer }, sbHeaders);
   }
 
-  async function apiGet(path) {
+  function atualizarCacheLocalCRM(chavePrefixo, mutador) {
     try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('gc_crm_cache_' + chavePrefixo)) {
+          const arr = JSON.parse(localStorage.getItem(k) || '[]');
+          if (Array.isArray(arr)) {
+            const novoArr = mutador(arr);
+            localStorage.setItem(k, JSON.stringify(novoArr));
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  async function apiGet(path) {
+    const cacheKey = 'gc_crm_cache_' + path.split('?')[0];
+    try {
+      if (!navigator.onLine) throw new Error('offline');
       const r = await origFetch(`${SUPABASE_URL}/rest/v1/${path}`, { method: 'GET', headers: apiHeaders() });
       if (r.ok) {
         const d = await r.json();
-        localStorage.setItem('gc_crm_cache_' + path.split('?')[0], JSON.stringify(d));
+        try { localStorage.setItem(cacheKey, JSON.stringify(d)); } catch (e) {}
         return d;
       }
     } catch (e) {}
-    return JSON.parse(localStorage.getItem('gc_crm_cache_' + path.split('?')[0]) || '[]');
+    try { return JSON.parse(localStorage.getItem(cacheKey) || '[]'); } catch (e) { return []; }
   }
 
-    const FILA_CRM_KEY = 'gc_crm_fila_offline';
+  const FILA_CRM_KEY = 'gc_crm_fila_offline';
+  let sincronizandoCRM = false;
 
   async function sincronizarFilaOfflineCRM() {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || sincronizandoCRM) return;
     let fila = [];
     try { fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]'); } catch (e) {}
     if (!fila.length) return;
 
+    sincronizandoCRM = true;
     const pendentes = [];
-    for (const item of fila) {
-      try {
-        const res = await origFetch(`${SUPABASE_URL}/rest/v1/${item.endpoint}`, {
-          method: item.method,
-          headers: apiHeaders(),
-          body: JSON.stringify(item.body)
-        });
-        if (!res.ok) pendentes.push(item);
-      } catch (e) {
-        pendentes.push(item);
+    const mapaIds = {};
+
+    const aplicarMapa = (texto) => {
+      let out = String(texto || '');
+      Object.keys(mapaIds).forEach((tempId) => {
+        out = out.split(String(tempId)).join(String(mapaIds[tempId]));
+      });
+      return out;
+    };
+
+    try {
+      for (const item of fila) {
+        try {
+          const endpointReal = aplicarMapa(item.endpoint);
+          const bodyReal = item.body ? JSON.parse(aplicarMapa(JSON.stringify(item.body))) : undefined;
+          const res = await origFetch(`${SUPABASE_URL}/rest/v1/${endpointReal}`, {
+            method: item.method,
+            headers: apiHeaders(),
+            body: bodyReal ? JSON.stringify(bodyReal) : undefined
+          });
+          if (!res.ok) {
+            if (res.status >= 500) pendentes.push(Object.assign({}, item, { endpoint: endpointReal, body: bodyReal }));
+          } else if (item.method === 'POST' && item.tempId) {
+            try {
+              const criado = await res.json();
+              const reg = Array.isArray(criado) ? criado[0] : criado;
+              const novoId = reg && (reg.idnegocio || reg.idcliente || reg.idtarefa);
+              if (novoId) mapaIds[String(item.tempId)] = novoId;
+            } catch (e) {}
+          }
+        } catch (e) {
+          pendentes.push(item);
+        }
       }
+      try { localStorage.setItem(FILA_CRM_KEY, JSON.stringify(pendentes)); } catch (e) {}
+    } finally {
+      sincronizandoCRM = false;
     }
-    localStorage.setItem(FILA_CRM_KEY, JSON.stringify(pendentes));
   }
 
   window.addEventListener('online', () => {
@@ -149,10 +193,18 @@
 
   async function apiPost(table, body) {
     const enfileirar = () => {
-      const fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]');
-      fila.push({ method: 'POST', endpoint: table, body });
-      localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila));
-      return [Object.assign({ idcliente: Date.now(), idnegocio: Date.now(), idtarefa: Date.now() }, body)];
+      const tempId = Date.now();
+      const registro = Object.assign({ idcliente: tempId, idnegocio: tempId, idtarefa: tempId, criado_em: new Date().toISOString() }, body);
+      let fila = [];
+      try { fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]'); } catch (e) {}
+      fila.push({ method: 'POST', endpoint: table, body, tempId });
+      try { localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila)); } catch (e) {}
+      atualizarCacheLocalCRM(table, (arr) => [registro, ...arr]);
+      if (table === 'tbcrm_negocio') dadosCRM.negocios = [registro, ...dadosCRM.negocios];
+      if (table === 'tbcrm_tarefa') dadosCRM.tarefas = [registro, ...dadosCRM.tarefas];
+      if (table === 'tbcrm_historico') dadosCRM.historico = [registro, ...dadosCRM.historico];
+      if (table === 'tbcliente') dadosCRM.clientes = [registro, ...dadosCRM.clientes];
+      return [registro];
     };
     if (!navigator.onLine) return enfileirar();
     try {
@@ -161,17 +213,36 @@
         headers: apiHeaders(),
         body: JSON.stringify(body)
       });
-      return r.ok ? r.json() : enfileirar();
+      if (r.ok) {
+        const d = await r.json();
+        return Array.isArray(d) ? d : [d];
+      }
+      return enfileirar();
     } catch (e) {
       return enfileirar();
     }
   }
 
   async function apiPatch(table, filter, body) {
+    const aplicarLocal = () => {
+      const mId = String(filter || '').match(/eq\.(\d+)/);
+      const idAlvo = mId ? mId[1] : null;
+      if (idAlvo) {
+        atualizarCacheLocalCRM(table, (arr) => arr.map((x) => {
+          const idItem = x.idnegocio || x.idtarefa || x.idcliente;
+          return String(idItem) === idAlvo ? Object.assign({}, x, body) : x;
+        }));
+        if (table === 'tbcrm_negocio') dadosCRM.negocios = dadosCRM.negocios.map((x) => String(x.idnegocio) === idAlvo ? Object.assign({}, x, body) : x);
+        if (table === 'tbcrm_tarefa') dadosCRM.tarefas = dadosCRM.tarefas.map((x) => String(x.idtarefa) === idAlvo ? Object.assign({}, x, body) : x);
+        if (table === 'tbcliente') dadosCRM.clientes = dadosCRM.clientes.map((x) => String(x.idcliente) === idAlvo ? Object.assign({}, x, body) : x);
+      }
+    };
     const enfileirar = () => {
-      const fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]');
+      aplicarLocal();
+      let fila = [];
+      try { fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]'); } catch (e) {}
       fila.push({ method: 'PATCH', endpoint: `${table}?${filter}`, body });
-      localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila));
+      try { localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila)); } catch (e) {}
       return true;
     };
     if (!navigator.onLine) return enfileirar();
@@ -181,12 +252,15 @@
         headers: apiHeaders(),
         body: JSON.stringify(body)
       });
-      return r.ok ? true : enfileirar();
+      if (r.ok) {
+        aplicarLocal();
+        return true;
+      }
+      return enfileirar();
     } catch (e) {
       return enfileirar();
     }
   }
-
   function moeda(v) {
     return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   }
@@ -635,38 +709,60 @@
   };
 
   window.gcFinalizarTarefaMoverCRM = async (idtarefa, idcliente, acao) => {
-    document.getElementById('gc-crm-modal-area').innerHTML = '';
-    await apiPost('tbcrm_historico', {
-      idcliente,
-      idvendedor: vendedorAtual.idtecnico,
-      tipo: 'VISITA',
-      comentario: `Tarefa encaminhada no percurso (${acao}).`
-    });
-
-    if (acao === 'PROPOSTA' || acao === 'CONTATO') {
-      await origFetch(`${SUPABASE_URL}/rest/v1/tbcrm_tarefa?idtarefa=eq.${idtarefa}`, {
-        method: 'DELETE',
-        headers: sbHeaders
-      });
-    } else {
-      await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, {
-        concluida: true,
-        data_conclusao: new Date().toISOString()
-      });
-    }
-    await carregarDadosCRM();
-    if (acao === 'PROPOSTA') {
-      window.gcAbrirModalCRM('negocio', idcliente);
-    } else if (acao === 'CONTATO') {
-      await apiPost('tbcrm_negocio', {
-        idempresa: vendedorAtual.idempresa || 1,
+    const area = document.getElementById('gc-crm-modal-area');
+    if (area) area.innerHTML = '';
+    try {
+      await apiPost('tbcrm_historico', {
         idcliente,
         idvendedor: vendedorAtual.idtecnico,
-        titulo: `Contato comercial - ${nomeCliente(idcliente)}`,
-        valor_estimado: 0,
-        etapa: 'CONTATO'
+        tipo: 'VISITA',
+        comentario: `Tarefa encaminhada no percurso (${acao})`
       });
-      window.gcAbrirFunilEtapa('CONTATO');
+
+      if (acao === 'PROPOSTA' || acao === 'CONTATO') {
+        dadosCRM.tarefas = dadosCRM.tarefas.filter((t) => String(t.idtarefa) !== String(idtarefa));
+        atualizarCacheLocalCRM('tbcrm_tarefa', (arr) => arr.filter((t) => String(t.idtarefa) !== String(idtarefa)));
+        if (navigator.onLine) {
+          try {
+            await origFetch(`${SUPABASE_URL}/rest/v1/tbcrm_tarefa?idtarefa=eq.${idtarefa}`, {
+              method: 'DELETE',
+              headers: sbHeaders
+            });
+          } catch (e) {
+            let fila = [];
+            try { fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]'); } catch (err) {}
+            fila.push({ method: 'DELETE', endpoint: `tbcrm_tarefa?idtarefa=eq.${idtarefa}` });
+            try { localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila)); } catch (err) {}
+          }
+        } else {
+          let fila = [];
+          try { fila = JSON.parse(localStorage.getItem(FILA_CRM_KEY) || '[]'); } catch (err) {}
+          fila.push({ method: 'DELETE', endpoint: `tbcrm_tarefa?idtarefa=eq.${idtarefa}` });
+          try { localStorage.setItem(FILA_CRM_KEY, JSON.stringify(fila)); } catch (err) {}
+        }
+      } else {
+        await apiPatch('tbcrm_tarefa', `idtarefa=eq.${idtarefa}`, {
+          concluida: true,
+          data_conclusao: new Date().toISOString()
+        });
+      }
+      if (navigator.onLine) await carregarDadosCRM();
+      else renderizarCRM();
+      if (acao === 'PROPOSTA') {
+        window.gcAbrirModalCRM('negocio', idcliente);
+      } else if (acao === 'CONTATO') {
+        await apiPost('tbcrm_negocio', {
+          idempresa: vendedorAtual.idempresa || 1,
+          idcliente,
+          idvendedor: vendedorAtual.idtecnico,
+          titulo: `Contato comercial - ${nomeCliente(idcliente)}`,
+          valor_estimado: 0,
+          etapa: 'CONTATO'
+        });
+        window.gcAbrirFunilEtapa('CONTATO');
+      }
+    } finally {
+      document.querySelectorAll('#gc-gps-progress, #gc-foto-editor-modal, #gc-assinatura-fullscreen').forEach((el) => el.remove());
     }
   };
       window.gcAbrirReagendarTarefaCRM = (idtarefa, dataAtualIso) => {
