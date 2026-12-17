@@ -672,7 +672,7 @@
           }
         }
         if (typeof apiPatch === 'function') {
-          await apiPatch(`tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}`, { rota_mapa: coordPura });
+                   await apiPatch('tbcliente', `idcliente=eq.${encodeURIComponent(idcliente)}`, { rota_mapa: coordPura });
         }
         if (modal) modal.remove();
         alert(`Localização registrada com sucesso: ${coordPura}`);
@@ -694,7 +694,7 @@
     const area = document.getElementById('gc-crm-modal-area');
     if (!area) return;
     area.innerHTML = `
-      <div onclick="if(event.target===this)this.innerHTML=''" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;">
+      <div onclick="if(event.target===this)document.getElementById('gc-crm-modal-area').innerHTML=''" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;">
         <div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:400px;">
           <strong style="font-size:16px;color:#111827;display:block;margin-bottom:4px;">Decisão da Visita / Tarefa</strong>
           <div style="font-size:12px;color:#6b7280;margin-bottom:14px;">Cliente: <strong>${nomeCliente(idcliente)}</strong></div>
@@ -748,8 +748,8 @@
       }
       if (navigator.onLine) await carregarDadosCRM();
       else renderizarCRM();
-      if (acao === 'PROPOSTA') {
-        window.gcAbrirModalCRM('negocio', idcliente);
+                 if (acao === 'PROPOSTA') {
+        window.gcAbrirVistoriaPropostaCRM(0, idcliente);
       } else if (acao === 'CONTATO') {
         await apiPost('tbcrm_negocio', {
           idempresa: vendedorAtual.idempresa || 1,
@@ -777,7 +777,7 @@
       }
     }
     area.innerHTML = `
-      <div onclick="if(event.target===this)this.innerHTML=''" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;">
+      <div onclick="if(event.target===this)document.getElementById('gc-crm-modal-area').innerHTML=''" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99996;display:flex;align-items:center;justify-content:center;padding:16px;">
         <div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:380px;">
           <strong style="font-size:16px;color:#111827;display:block;margin-bottom:6px;">📅 Reagendar Tarefa / Visita</strong>
           <div style="font-size:12px;color:#6b7280;margin-bottom:12px;">Escolha a nova data e horário no calendário:</div>
