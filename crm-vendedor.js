@@ -515,31 +515,105 @@
     etapaFunilAtiva = etapa;
     renderizarCRM();
   };
-     window.gcTracarRotaVisitaCRM = async (idcliente) => {
+  window.gcTracarRotaVisitaCRM = async (idcliente) => {
     let cli = dadosCRM.clientes.find((c) => String(c.idcliente) === String(idcliente));
     if (navigator.onLine) {
       try {
-        const res = await apiGet(`tbcliente?idcliente=eq.${idcliente}&select=idcliente,nome,fantasia,endereco,bairro,cidade,rota_mapa`);
+        const res = await apiGet(`tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}&select=idcliente,nome,fantasia,endereco,bairro,cidade,rota_mapa`);
         if (Array.isArray(res) && res.length > 0) cli = res[0];
       } catch (e) {}
     }
-    if (!cli) return alert('Cliente não encontrado.');
-    const rawRota = String(cli.rota_mapa || '').trim();
-    const matchCoord = rawRota.match(/(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)/);
-    const mapsBase = 'https://www.google.' + 'com/maps/dir/?api=1&destination=';
-    let urlFinal = '';
-    if (matchCoord) {
-      urlFinal = mapsBase + encodeURIComponent(`${matchCoord[1]},${matchCoord[2]}`);
-    } else if (/^https?:\/\//i.test(rawRota)) {
-      urlFinal = rawRota;
-    } else {
-      const destino = [cli.endereco, cli.bairro, cli.cidade, 'MG'].filter(Boolean).join(', ');
-      if (!destino) return alert('Cliente sem coordenadas GPS nem endereço cadastrado.');
-      urlFinal = mapsBase + encodeURIComponent(destino);
+    if (!cli) {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('gc_cache_') && k.includes('/tbcliente')) {
+          try {
+            const lista = JSON.parse(localStorage.getItem(k) || '[]');
+            if (Array.isArray(lista)) {
+              const achado = lista.find((x) => String(x.idcliente) === String(idcliente));
+              if (achado) { cli = achado; break; }
+            }
+          } catch (e) {}
+        }
+      }
     }
-    const win = window.open(urlFinal, '_blank');
-    if (!win || win.closed || typeof win.closed === 'undefined') {
-      window.location.href = urlFinal;
+    if (!cli) return alert('Cliente não encontrado.');
+
+    const dmsParaDecimal = (g, m, s, h) => {
+      let dec = parseFloat(g) + parseFloat(m) / 60 + parseFloat(s) / 3600;
+      if (h === 'S' || h === 'W' || h === 'O') dec = -Math.abs(dec);
+      return dec;
+    };
+    const parseCoordenadas = (texto) => {
+      if (!texto || typeof texto !== 'string') return null;
+      let str; try { str = decodeURIComponent(texto).trim(); } catch (e) { str = texto.trim(); }
+      const dec = str.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
+      if (dec) {
+        const lat = parseFloat(dec[1]), lng = parseFloat(dec[2]);
+        if (!isNaN(lat) && !isNaN(lng) && !(lat === 0 && lng === 0)) return { lat, lng };
+      }
+      const dms = str.match(/(\d{1,3})°(\d{1,2})'(\d{1,2}(?:\.\d+)?)"?\s*([NSns])\s*[,\s]*(\d{1,3})°(\d{1,2})'(\d{1,2}(?:\.\d+)?)"?\s*([WEOweo])/i);
+      if (dms) {
+        const lat = dmsParaDecimal(dms[1], dms[2], dms[3], dms[4].toUpperCase());
+        const lng = dmsParaDecimal(dms[5], dms[6], dms[7], dms[8].toUpperCase());
+        if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+      }
+      return null;
+    };
+
+    const rotaBruta = cli.rota_mapa ? String(cli.rota_mapa).trim() : '';
+    const coordSalva = rotaBruta ? parseCoordenadas(rotaBruta) : null;
+
+    if (!coordSalva) {
+      if (!navigator.geolocation) return alert('GPS não suportado neste dispositivo.');
+      let modal = document.getElementById('gc-gps-progress');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'gc-gps-progress';
+        modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;font-family:Arial,sans-serif;';
+        modal.innerHTML = '<div style="background:#fff;border-radius:12px;padding:20px;max-width:360px;width:100%;text-align:center"><div style="font-size:18px;font-weight:bold;color:#1e3a8a;margin-bottom:8px">Localização GPS</div><div id="gc-gps-progress-msg" style="font-size:14px;color:#374151">Registrando localização exata do vendedor...</div></div>';
+        document.body.appendChild(modal);
+      }
+      try {
+        const gps = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+            reject,
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+          );
+        });
+        const coordPura = `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`;
+        cli.rota_mapa = coordPura;
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('gc_cache_') && k.includes('/tbcliente')) {
+            try {
+              const a = JSON.parse(localStorage.getItem(k) || '[]');
+              if (Array.isArray(a)) {
+                let changed = false;
+                a.forEach((c) => { if (String(c.idcliente) === String(idcliente)) { c.rota_mapa = coordPura; changed = true; } });
+                if (changed) localStorage.setItem(k, JSON.stringify(a));
+              }
+            } catch (e) {}
+          }
+        }
+        if (typeof apiPatch === 'function') {
+          await apiPatch(`tbcliente?idcliente=eq.${encodeURIComponent(idcliente)}`, { rota_mapa: coordPura });
+        }
+        if (modal) modal.remove();
+        alert(`Localização registrada com sucesso: ${coordPura}`);
+      } catch (err) {
+        if (modal) modal.remove();
+        alert('Não foi possível obter ou registrar o GPS. Verifique a localização e a conexão.');
+      }
+      return;
+    }
+
+    const dest = `${coordSalva.lat},${coordSalva.lng}`;
+    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      window.location.href = `geo:${dest}?q=${dest}`;
+    } else {
+      window.open('https://www.google.' + `com/maps/search/?api=1&query=${encodeURIComponent(dest)}`, '_blank');
     }
   };
   window.gcAbrirDecisaoTarefaCRM = (idtarefa, idcliente) => {
