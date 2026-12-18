@@ -873,7 +873,7 @@
             <strong style="font-size:13px;color:#111827;">${c.fantasia || c.nome}</strong><br/>
             <span style="font-size:11px;color:#6b7280;">${c.cidade || ''}</span>
             <div style="display:flex;gap:6px;margin-top:8px;">
-              <a href="${mapsUrl}" target="_blank" rel="noopener" style="flex:1;background:#1e3a8a;color:#fff;border:0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;text-align:center;text-decoration:none;display:inline-block;">🧭 Rota</a>
+             <button type="button" onclick="window.gcTracarRotaVisitaCRM(${c.idcliente})" style="flex:1;background:#1e3a8a;color:#fff;border:0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;cursor:pointer;">🧭 Rota</button>
               <button type="button" onclick="window.gcAbrirModalCRM('negocio', ${c.idcliente})" style="flex:1;background:#15803d;color:#fff;border:0;border-radius:6px;padding:6px;font-size:11px;font-weight:bold;cursor:pointer;">+ Proposta</button>
             </div>
           </div>`;
