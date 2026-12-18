@@ -2155,13 +2155,21 @@ window.gcMontarPackTecnicoCRM = () => {
     if (!destino) return alert('Este cliente ainda não possui endereço ou coordenadas GPS cadastradas.');
     window.open('https://google.com' + encodeURIComponent(destino), '_blank');
   };
-  window.gcVoltarParaContatoCRM = async (idnegocio) => {
-    if (!confirm('Deseja devolver este negócio para a etapa CONTATO?')) return;
-   await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO' });
-    etapaFunilAtiva = 'CONTATO';
-    carregarDadosCRM();
-  };
-
+window.gcVoltarParaContatoCRM = async (idnegocio) => {
+  if (!confirm('Deseja devolver este negócio para a etapa CONTATO?')) return;
+  const item = dadosCRM.negocios.find((n) => String(n.idnegocio) === String(idnegocio));
+  if (item) item.etapa = 'CONTATO';
+  try {
+    if (typeof salvarCacheOfflineCRM === 'function') salvarCacheOfflineCRM();
+    else localStorage.setItem('gc_crm_dados', JSON.stringify(dadosCRM));
+  } catch (e) {}
+  etapaFunilAtiva = 'CONTATO';
+  renderizarCRM();
+  try {
+    await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO' });
+    if (navigator.onLine) carregarDadosCRM();
+  } catch (e) {}
+};
   window.gcTocarAlarmeCRM = () => {
     try {
       const somSalvo = localStorage.getItem('gc_crm_alarme_audio');
