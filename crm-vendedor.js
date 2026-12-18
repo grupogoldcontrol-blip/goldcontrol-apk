@@ -908,11 +908,19 @@
       document.head.appendChild(script);
     }
   };
-
   window.gcNavegarCRM = (aba) => { abaAtiva = aba; renderizarCRM(); };
 window.gcMudarAbaTarefas = (aba) => { abaTarefasAtiva = aba; renderizarCRM(); };
 window.gcMudarEtapaFunil = (et) => { etapaFunilAtiva = et; renderizarCRM(); };
-window.gcFiltrarClientes = (txt) => { buscaContato = txt; renderizarCRM(); };
+window.gcFiltrarClientes = (txt) => {
+  buscaContato = txt;
+  renderizarCRM();
+  const inp = document.querySelector('input[oninput*="gcFiltrarClientes"]');
+  if (inp) {
+    inp.focus();
+    const len = inp.value.length;
+    inp.setSelectionRange(len, len);
+  }
+};
   window.gcConcluirTarefa = async (idtarefa, idcliente) => {
     const acao = prompt('Qual foi a ação tomada / resultado deste contato?');
     if (acao === null) return;
