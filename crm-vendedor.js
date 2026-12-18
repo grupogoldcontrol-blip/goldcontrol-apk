@@ -1544,21 +1544,11 @@ window.gcAprovarPropostaGoldControl = async (idnegocio) => {
    await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO' });
     carregarDadosCRM();
   };
-window.gcVoltarParaContatoCRM = async (idnegocio) => {
-  await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO' });
-  const item = dadosCRM.negocios.find((n) => String(n.idnegocio) === String(idnegocio));
-  if (item) item.etapa = 'CONTATO';
-  etapaFunilAtiva = 'CONTATO';
-  renderizarCRM();
-  carregarDadosCRM();
-};
   let ultimoCnpjConsultado = '';
-
   window.gcFecharModalCRM = () => {
     const area = document.getElementById('gc-crm-modal-area');
     if (area) area.innerHTML = '';
   };
-
    window.gcVerificarClienteExistente = async (docLimpo) => {
     if (!docLimpo || (docLimpo.length !== 11 && docLimpo.length !== 14)) return null;
 
@@ -2167,7 +2157,7 @@ window.gcMontarPackTecnicoCRM = () => {
   };
   window.gcVoltarParaContatoCRM = async (idnegocio) => {
     if (!confirm('Deseja devolver este negócio para a etapa CONTATO?')) return;
-    await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO', motivo_perdido: null });
+   await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO' });
     etapaFunilAtiva = 'CONTATO';
     carregarDadosCRM();
   };
