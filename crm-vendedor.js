@@ -1544,8 +1544,10 @@ window.gcAprovarPropostaGoldControl = async (idnegocio) => {
     await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO', motivo_perda: motivo });
     carregarDadosCRM();
   };
-
-
+window.gcVoltarParaContatoCRM = async (idnegocio) => {
+  await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO', motivo_perda: null });
+  carregarDadosCRM();
+};
   let ultimoCnpjConsultado = '';
 
   window.gcFecharModalCRM = () => {
