@@ -1541,11 +1541,15 @@ window.gcAprovarPropostaGoldControl = async (idnegocio) => {
 };
   window.gcMarcarPerdido = async (idnegocio) => {
     const motivo = prompt('Motivo da perda (ex.: Preço, Concorrência, Sem retorno):') || 'Não informado';
-    await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO', motivo_perda: motivo });
+   await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'PERDIDO' });
     carregarDadosCRM();
   };
 window.gcVoltarParaContatoCRM = async (idnegocio) => {
-  await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO', motivo_perda: null });
+  await apiPatch('tbcrm_negocio', `idnegocio=eq.${idnegocio}`, { etapa: 'CONTATO' });
+  const item = dadosCRM.negocios.find((n) => String(n.idnegocio) === String(idnegocio));
+  if (item) item.etapa = 'CONTATO';
+  etapaFunilAtiva = 'CONTATO';
+  renderizarCRM();
   carregarDadosCRM();
 };
   let ultimoCnpjConsultado = '';
